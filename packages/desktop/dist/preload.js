@@ -1,6 +1,4 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-const electron_1 = require("electron");
-electron_1.contextBridge.exposeInMainWorld('electronAPI', {
-    sendMessage: (text) => electron_1.ipcRenderer.invoke('send-user-message', text)
+import { contextBridge, ipcRenderer } from 'electron';
+contextBridge.exposeInMainWorld('electronAPI', {
+    sendMessage: (text) => ipcRenderer.invoke('send-user-message', text)
 });

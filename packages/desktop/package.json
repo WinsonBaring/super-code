@@ -1,6 +1,7 @@
 {
     "name": "@super-code/desktop",
     "version": "1.0.0",
+    "type": "module",
     "main": "dist/main.js",
     "scripts": {
         "start": "electron .",
