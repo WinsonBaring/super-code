@@ -80,6 +80,28 @@ export interface SessionMetadata {
     previewMessage?: string;
     parentSessionId?: string; // ID of the session this was forked from
     forkedFromMessageId?: string; // ID of the message where fork happened
+    // Task & Agent Fields
+    description?: string;
+    taskType?: 'feature' | 'bug' | 'chore' | 'research';
+    thinkingModel?: string;
+    implementationModel?: string;
+    agentId?: string;
+}
+
+export interface AgentDefinition {
+    id: string;
+    name: string;
+    description: string;
+    scope: 'global' | 'project';
+    projectId?: string; // If scope is project
+    systemPrompt: string;
+    tools: string[]; // List of tool names
+    modelConfig?: {
+        thinkingModel?: string;
+        implementationModel?: string;
+    };
+    createdAt: number;
+    updatedAt: number;
 }
 
 export interface Session extends SessionMetadata {
@@ -89,5 +111,13 @@ export interface Session extends SessionMetadata {
 export interface StorageData {
     stages: Stage[];
     contexts: Record<string, ContextItem>;
-    // Sessions are stored separately, but metadata might be cacheable
+}
+// --- Project Management ---
+export interface Project {
+    id: string;
+    name: string;
+    path?: string; // Optional: Link to local folder
+    description?: string;
+    createdAt: number;
+    lastAccessedAt: number;
 }

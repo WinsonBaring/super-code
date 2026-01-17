@@ -1,15 +1,16 @@
-import { MessageSquare, Settings, Box, LayoutDashboard, BookOpen, GitBranch } from 'lucide-react';
+import { MessageSquare, Settings, Box, Layout, Users, Database, GitBranch, Folder } from 'lucide-react';
 import './Sidebar.css';
 
 interface SidebarProps {
-    activeTab: 'chat' | 'settings' | 'board' | 'context' | 'timeline';
-    onTabChange: (tab: 'chat' | 'settings' | 'board' | 'context' | 'timeline') => void;
+    activeTab: 'chat' | 'settings' | 'board' | 'context' | 'timeline' | 'agents';
+    onTabChange: (tab: 'chat' | 'settings' | 'board' | 'context' | 'timeline' | 'agents') => void;
+    onSwitchProject: () => void;
 }
 
-export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
+export function Sidebar({ activeTab, onTabChange, onSwitchProject }: SidebarProps) {
     return (
         <div className="sidebar">
-            <div className="drag-region" />
+
             <div className="sidebar-logo">
                 <Box size={28} className="logo-icon" />
             </div>
@@ -28,7 +29,7 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
                     onClick={() => onTabChange('settings')}
                     title="Settings"
                 >
-                    <Settings size={24} />
+                    <Settings size={20} />
                 </button>
 
                 <div className="nav-separator" style={{ height: '1px', background: 'var(--border-subtle)', margin: '8px 16px' }} />
@@ -38,15 +39,23 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
                     onClick={() => onTabChange('board')}
                     title="Kanban Board"
                 >
-                    <LayoutDashboard size={24} />
+                    <Layout size={20} />
+                </button>
+
+                <button
+                    className={`nav-item ${activeTab === 'agents' ? 'active' : ''}`}
+                    onClick={() => onTabChange('agents')}
+                    title="Agents"
+                >
+                    <Users size={20} />
                 </button>
 
                 <button
                     className={`nav-item ${activeTab === 'context' ? 'active' : ''}`}
                     onClick={() => onTabChange('context')}
-                    title="Knowledge Base"
+                    title="Context"
                 >
-                    <BookOpen size={24} />
+                    <Database size={20} />
                 </button>
                 <button
                     className={`nav-item ${activeTab === 'timeline' ? 'active' : ''}`}
@@ -55,7 +64,17 @@ export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
                 >
                     <GitBranch size={24} />
                 </button>
+
+                <div className="nav-separator" style={{ height: '1px', background: 'var(--border-subtle)', margin: '8px 16px' }} />
+
+                <button
+                    className="nav-item"
+                    onClick={onSwitchProject}
+                    title="Switch Project"
+                >
+                    <Folder size={24} />
+                </button>
             </nav>
-        </div>
+        </div >
     );
 }

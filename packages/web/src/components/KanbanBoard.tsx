@@ -1,132 +1,177 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
+import { DragDropContext, Droppable, Draggable, type DropResult } from '@hello-pangea/dnd';
+import { Clock, Trash2, Settings } from 'lucide-react';
+import { StageEditorModal } from './StageEditorModal';
 import './KanbanBoard.css';
-import { Trash2 } from 'lucide-react';
-
-interface Stage {
-    id: string;
-    label: string;
-    color?: string;
-}
 
 interface Session {
     id: string;
+    projectId: string;
     title: string;
-    stage: string;
+    stageId: string; // Updated to match backend
     updatedAt: number;
     previewMessage?: string;
 }
 
-interface KanbanBoardProps {
-    /** Callback when a session card is clicked (usually triggers preview) */
-    onSessionSelect: (sessionId: string) => void;
-    /** Callback when the delete button on a session card is clicked */
-    onSessionDelete: (sessionId: string) => void;
+interface Stage {
+    id: string;
+    name: string;
+    color: string; // updated to match backend
+    description?: string;
 }
 
-export function KanbanBoard({ onSessionSelect, onSessionDelete }: KanbanBoardProps) {
+interface KanbanBoardProps {
+    onSessionSelect: (sessionId: string) => void;
+    onSessionDelete: (sessionId: string) => void;
+    onNewSession: () => void;
+}
+
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ onSessionSelect, onSessionDelete }) => {
     const [stages, setStages] = useState<Stage[]>([]);
     const [sessions, setSessions] = useState<Session[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
+    const [isStageEditorOpen, setIsStageEditorOpen] = useState(false);
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        loadData();
+        loadBoardData();
     }, []);
 
-    const loadData = async () => {
+    const loadBoardData = async () => {
         if (!window.electronAPI) return;
         try {
-            const [sData, stData] = await Promise.all([
+            setLoading(true);
+            const [fetchedSessions, fetchedStages] = await Promise.all([
                 window.electronAPI.getSessions(),
                 window.electronAPI.getStages()
             ]);
-            setSessions(sData);
-            setStages(stData);
+            setSessions(fetchedSessions);
+            // Map backend stage format to frontend if needed, but assuming they match now
+            setStages(fetchedStages);
         } catch (err) {
-            console.error("Failed to load kanban data", err);
+            console.error("Failed to load board data", err);
         } finally {
-            setIsLoading(false);
+            setLoading(false);
         }
     };
 
-    const handleDragStart = (e: React.DragEvent, sessionId: string) => {
-        e.dataTransfer.setData('sessionId', sessionId);
-    };
+    const onDragEnd = async (result: DropResult) => {
+        const { destination, source, draggableId } = result;
 
-    const handleDragOver = (e: React.DragEvent) => {
-        e.preventDefault();
-    };
-
-    const handleDrop = async (e: React.DragEvent, stageId: string) => {
-        e.preventDefault();
-        const sessionId = e.dataTransfer.getData('sessionId');
-        if (!sessionId || !window.electronAPI) return;
+        if (!destination) return;
+        if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
         // Optimistic update
-        setSessions(prev => prev.map(s =>
-            s.id === sessionId ? { ...s, stage: stageId, updatedAt: Date.now() } : s
-        ));
+        const updatedSessions = sessions.map(s =>
+            s.id === draggableId ? { ...s, stageId: destination.droppableId, updatedAt: Date.now() } : s
+        );
+        setSessions(updatedSessions);
 
-        // Update stage
-        try {
-            await window.electronAPI.updateSessionStage(sessionId, stageId);
-        } catch (err) {
-            console.error("Failed to update session stage", err);
-            // Revert on failure (could be improved)
-            loadData();
+        // Persist
+        if (window.electronAPI) {
+            try {
+                await window.electronAPI.updateSessionStage(draggableId, destination.droppableId);
+            } catch (err) {
+                console.error("Failed to update session stage", err);
+                loadBoardData();
+            }
         }
     };
 
-    if (isLoading) return <div className="loading">Loading Board...</div>;
+    const handleStageSave = async (newStages: Stage[]) => {
+        if (!window.electronAPI) return;
+        try {
+            await window.electronAPI.updateProjectStages(newStages);
+            setStages(newStages);
+        } catch (err) {
+            console.error("Failed to save stages", err);
+        }
+    };
+
+    // Group sessions by stage
+    // Backend returns 'stage' or 'stageId'? interface Session says 'stage' in previous file, but 'stageId' in new one.
+    // Backend `orchestrator.ts` uses `session.stage`. 
+    // Let's ensure we map it correctly.
+
+    const columns = stages.map(stage => ({
+        ...stage,
+        items: sessions.filter(s => (s.stageId || (s as any).stage) === stage.id).sort((a, b) => b.updatedAt - a.updatedAt)
+    }));
+
+    if (loading) return <div className="kanban-loading">Loading board...</div>;
 
     return (
-        <div className="kanban-board">
-            {stages.map(stage => {
-                const stageSessions = sessions.filter(s => s.stage === stage.id);
-                return (
-                    <div
-                        key={stage.id}
-                        className="kanban-column"
-                        onDragOver={handleDragOver}
-                        onDrop={(e) => handleDrop(e, stage.id)}
-                    >
-                        <header className="column-header" style={{ borderTopColor: stage.color }}>
-                            <span>{stage.label}</span>
-                            <span className="column-count">{stageSessions.length}</span>
-                        </header>
-                        <div className="column-body">
-                            {stageSessions.map(session => (
-                                <div
-                                    key={session.id}
-                                    className="kanban-card"
-                                    draggable
-                                    onDragStart={(e) => handleDragStart(e, session.id)}
-                                    onClick={() => onSessionSelect(session.id)}
-                                >
-                                    <div className="card-title">{session.title}</div>
-                                    {session.previewMessage && (
-                                        <div className="card-preview">
-                                            {session.previewMessage}
-                                        </div>
-                                    )}
-                                    <div className="card-footer">
-                                        <span>{new Date(session.updatedAt).toLocaleDateString()}</span>
-                                        <button
-                                            className="card-delete-btn"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                onSessionDelete(session.id);
-                                            }}
-                                            title="Delete Session"
-                                        >
-                                            <Trash2 size={14} />
-                                        </button>
-                                    </div>
+        <div className="kanban-board-container">
+            <div className="kanban-controls">
+                <button className="btn-text" onClick={() => setIsStageEditorOpen(true)}>
+                    <Settings size={14} /> Configure Stages
+                </button>
+            </div>
+            <DragDropContext onDragEnd={onDragEnd}>
+                <div className="kanban-board">
+                    {columns.map(column => (
+                        <div key={column.id} className="kanban-column">
+                            <div className="column-header">
+                                <div className="column-title">
+                                    <span className="status-dot" style={{ backgroundColor: column.color }} />
+                                    {column.name}
+                                    <span className="count-badge">{column.items.length}</span>
                                 </div>
-                            ))}
+                                {column.description && <div className="column-desc">{column.description}</div>}
+                            </div>
+                            <Droppable droppableId={column.id}>
+                                {(provided: any) => (
+                                    <div
+                                        ref={provided.innerRef}
+                                        {...provided.droppableProps}
+                                        className="column-content"
+                                    >
+                                        {column.items.map((item, index) => (
+                                            <Draggable key={item.id} draggableId={item.id} index={index}>
+                                                {(provided: any, snapshot: any) => (
+                                                    <div
+                                                        ref={provided.innerRef}
+                                                        {...provided.draggableProps}
+                                                        {...provided.dragHandleProps}
+                                                        className={`kanban-card ${snapshot.isDragging ? 'dragging' : ''}`}
+                                                        onClick={() => onSessionSelect(item.id)}
+                                                        style={{ ...provided.draggableProps.style }}
+                                                    >
+                                                        <div className="card-content">
+                                                            <h3 className="card-title">{item.title}</h3>
+                                                            {item.previewMessage && <div className="card-preview">{item.previewMessage}</div>}
+                                                            <div className="card-footer">
+                                                                <span className="timestamp">
+                                                                    <Clock size={12} />
+                                                                    {new Date(item.updatedAt).toLocaleDateString()}
+                                                                </span>
+                                                                <div className="card-actions">
+                                                                    <button
+                                                                        className="icon-btn delete-btn"
+                                                                        onClick={(e) => { e.stopPropagation(); onSessionDelete(item.id); }}
+                                                                    >
+                                                                        <Trash2 size={12} />
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </Draggable>
+                                        ))}
+                                        {provided.placeholder}
+                                    </div>
+                                )}
+                            </Droppable>
                         </div>
-                    </div>
-                );
-            })}
+                    ))}
+                </div>
+            </DragDropContext>
+            <StageEditorModal
+                isOpen={isStageEditorOpen}
+                onClose={() => setIsStageEditorOpen(false)}
+                stages={stages}
+                onSave={handleStageSave}
+            />
         </div>
     );
-}
+};

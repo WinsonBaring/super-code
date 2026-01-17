@@ -67,6 +67,26 @@ export interface SessionMetadata {
     previewMessage?: string;
     parentSessionId?: string;
     forkedFromMessageId?: string;
+    description?: string;
+    taskType?: 'feature' | 'bug' | 'chore' | 'research';
+    thinkingModel?: string;
+    implementationModel?: string;
+    agentId?: string;
+}
+export interface AgentDefinition {
+    id: string;
+    name: string;
+    description: string;
+    scope: 'global' | 'project';
+    projectId?: string;
+    systemPrompt: string;
+    tools: string[];
+    modelConfig?: {
+        thinkingModel?: string;
+        implementationModel?: string;
+    };
+    createdAt: number;
+    updatedAt: number;
 }
 export interface Session extends SessionMetadata {
     messages: Message[];
@@ -74,4 +94,12 @@ export interface Session extends SessionMetadata {
 export interface StorageData {
     stages: Stage[];
     contexts: Record<string, ContextItem>;
+}
+export interface Project {
+    id: string;
+    name: string;
+    path?: string;
+    description?: string;
+    createdAt: number;
+    lastAccessedAt: number;
 }

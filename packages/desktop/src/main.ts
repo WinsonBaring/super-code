@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -108,35 +108,82 @@ ipcMain.on('send-user-message-stream', async (event, text, attachments = []) => 
     }
 });
 
-// --- Kanban Handlers ---
-ipcMain.handle('get-sessions', async () => {
-    const agent = await getOrchestrator();
-    return agent.listSessions();
+// --- Project Handlers ---
+ipcMain.handle('select-directory', async () => {
+    const result = await dialog.showOpenDialog({
+        properties: ['openDirectory', 'createDirectory']
+    });
+    if (result.canceled) return null;
+    return result.filePaths[0];
 });
 
-ipcMain.handle('create-session', async (event, title) => {
+ipcMain.handle('list-projects', async () => {
     const agent = await getOrchestrator();
-    return agent.createSession(title);
+    return agent.listProjects();
+});
+
+ipcMain.handle('create-project', async (event, name, projectPath, initGit) => {
+    const agent = await getOrchestrator();
+    return agent.createProject(name, projectPath, initGit);
+});
+
+ipcMain.handle('select-project', async (event, projectId) => {
+    const agent = await getOrchestrator();
+    return agent.selectProject(projectId);
+});
+
+// --- Kanban Handlers ---
+// --- Session Handlers ---
+
+ipcMain.handle('get-sessions', async () => {
+    const agent = await getOrchestrator();
+    if (!agent.currentProjectId) throw new Error("No project selected");
+    return agent.getSessions(agent.currentProjectId);
+});
+
+ipcMain.handle('create-session', async (event, title, description, taskType, agentId) => {
+    const agent = await getOrchestrator();
+    if (!agent.currentProjectId) throw new Error("No project selected");
+    return agent.createSession(agent.currentProjectId, title, description, taskType, agentId);
 });
 
 ipcMain.handle('get-stages', async () => {
     const agent = await getOrchestrator();
-    return agent.getStages();
+    if (!agent.currentProjectId) throw new Error("No project selected");
+    return agent.getStages(agent.currentProjectId);
 });
 
 ipcMain.handle('update-session-stage', async (event, sessionId, stageId) => {
     const agent = await getOrchestrator();
-    return agent.updateSessionStage(sessionId, stageId);
+    if (!agent.currentProjectId) throw new Error("No project selected");
+    return agent.updateSessionStage(agent.currentProjectId, sessionId, stageId);
 });
 
 ipcMain.handle('load-session', async (event, sessionId) => {
     const agent = await getOrchestrator();
-    return agent.loadSession(sessionId);
+    if (!agent.currentProjectId) throw new Error("No project selected");
+    return agent.loadSession(agent.currentProjectId, sessionId);
 });
 
 ipcMain.handle('delete-session', async (event, sessionId) => {
     const agent = await getOrchestrator();
-    return agent.deleteSession(sessionId);
+    if (!agent.currentProjectId) throw new Error("No project selected");
+    return agent.deleteSession(agent.currentProjectId, sessionId);
+});
+
+// Agents
+ipcMain.handle('list-agents', async () => {
+    const agent = await getOrchestrator();
+    if (!agent.currentProjectId) throw new Error("No project selected");
+    return agent.listAgents(agent.currentProjectId);
+});
+ipcMain.handle('save-agent', async (event, agentItem) => {
+    const agent = await getOrchestrator();
+    return agent.saveAgent(agentItem);
+});
+ipcMain.handle('delete-agent', async (event, id, scope, projectId) => {
+    const agent = await getOrchestrator();
+    return agent.deleteAgent(id, scope, projectId);
 });
 
 // --- Context Handlers ---
@@ -192,6 +239,78 @@ ipcMain.handle('get-mcp-config', async () => {
         throw error;
     }
 });
+
+// ... existing code ...
+
+import * as pty from 'node-pty';
+import os from 'os';
+
+// Terminal State
+let ptyProcess: pty.IPty | null = null;
+
+ipcMain.handle('create-terminal', async (event, cwd) => {
+    if (ptyProcess) {
+        ptyProcess.kill();
+    }
+
+    const shell = process.env[os.platform() === 'win32' ? 'COMSPEC' : 'SHELL'] || '/bin/zsh';
+    ptyProcess = pty.spawn(shell, [], {
+        name: 'xterm-256color',
+        cols: 80,
+        rows: 24,
+        cwd: cwd || process.env.HOME,
+        env: process.env as any
+    });
+
+    ptyProcess.onData((data) => {
+        if (!event.sender.isDestroyed()) {
+            event.sender.send('terminal-data', data);
+        }
+    });
+
+    return "terminal-1";
+});
+
+ipcMain.handle('resize-terminal', async (event, cols, rows) => {
+    if (ptyProcess) {
+        ptyProcess.resize(cols, rows);
+    }
+});
+
+ipcMain.handle('write-terminal', async (event, data) => {
+    if (ptyProcess) {
+        ptyProcess.write(data);
+    }
+});
+
+// File System
+ipcMain.handle('list-directory', async (event, dirPath) => {
+    try {
+        const dirents = await fs.readdir(dirPath, { withFileTypes: true });
+        return dirents.map(dirent => ({
+            name: dirent.name,
+            isDirectory: dirent.isDirectory(),
+            path: path.join(dirPath, dirent.name)
+        })).sort((a, b) => {
+            if (a.isDirectory === b.isDirectory) {
+                return a.name.localeCompare(b.name);
+            }
+            return a.isDirectory ? -1 : 1;
+        });
+    } catch (err: any) {
+        console.error("List dir error:", err);
+        return [];
+    }
+});
+
+ipcMain.handle('read-file', async (event, filePath) => {
+    return fs.readFile(filePath, 'utf8');
+});
+
+ipcMain.handle('write-file', async (event, filePath, content) => {
+    return fs.writeFile(filePath, content, 'utf8');
+});
+
 
 ipcMain.handle('save-mcp-config', async (event, config) => {
     try {

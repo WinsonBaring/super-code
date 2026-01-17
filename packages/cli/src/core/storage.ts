@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { Session, Stage, ContextItem, SessionMetadata } from './types.js';
+import { Session, Stage, ContextItem, SessionMetadata, Project } from './types.js';
 
 export class StorageService {
     private baseDir: string;
@@ -9,12 +9,11 @@ export class StorageService {
 
     constructor(baseDir?: string) {
         // Default to .super-code/storage in the current working directory
-        this.baseDir = baseDir || path.join(process.cwd(), '.super-code', 'storage');
+        this.baseDir = baseDir || path.join(os.homedir(), '.super-code');
     }
 
     async initialize(): Promise<void> {
         await fs.mkdir(this.baseDir, { recursive: true });
-        await fs.mkdir(path.join(this.baseDir, 'sessions'), { recursive: true });
         this.initialized = true;
     }
 
@@ -22,10 +21,75 @@ export class StorageService {
         if (!this.initialized) await this.initialize();
     }
 
-    // --- Stages ---
-    async getStages(): Promise<Stage[]> {
+    // --- Project Registry ---
+
+    async listProjects(): Promise<Project[]> {
         await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'stages.json');
+        const file = path.join(this.baseDir, 'projects.json');
+        try {
+            const data = await fs.readFile(file, 'utf-8');
+            return JSON.parse(data);
+        } catch (error: any) {
+            if (error.code === 'ENOENT') return [];
+            throw error;
+        }
+    }
+
+    async saveProject(project: Project): Promise<void> {
+        await this.ensureInitialized();
+        const projects = await this.listProjects();
+        const index = projects.findIndex(p => p.id === project.id);
+        if (index >= 0) {
+            projects[index] = project;
+        } else {
+            projects.push(project);
+        }
+        await fs.writeFile(
+            path.join(this.baseDir, 'projects.json'),
+            JSON.stringify(projects, null, 2)
+        );
+    }
+
+    async getProject(id: string): Promise<Project | null> {
+        const projects = await this.listProjects();
+        return projects.find(p => p.id === id) || null;
+    }
+
+    async deleteProject(id: string): Promise<void> {
+        await this.ensureInitialized();
+        // 1. Remove from registry
+        const projects = await this.listProjects();
+        const newProjects = projects.filter(p => p.id !== id);
+        await fs.writeFile(
+            path.join(this.baseDir, 'projects.json'),
+            JSON.stringify(newProjects, null, 2)
+        );
+        // 2. Delete project data folder
+        const projectDir = path.join(this.baseDir, 'projects', id);
+        try {
+            await fs.rm(projectDir, { recursive: true, force: true });
+        } catch (e) {
+            console.error(`Failed to delete project folder for ${id}`, e);
+        }
+    }
+
+    // --- Project-Scoped Data ---
+
+    private getProjectDir(projectId: string): string {
+        return path.join(this.baseDir, 'projects', projectId);
+    }
+
+    async initializeProject(projectId: string): Promise<void> {
+        await this.ensureInitialized();
+        const projectDir = this.getProjectDir(projectId);
+        await fs.mkdir(path.join(projectDir, 'sessions'), { recursive: true });
+        // Ensure other dirs if needed
+    }
+
+    // --- Stages (Project Scoped) ---
+    async getStages(projectId: string): Promise<Stage[]> {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'stages.json');
         try {
             const data = await fs.readFile(file, 'utf-8');
             return JSON.parse(data);
@@ -37,10 +101,10 @@ export class StorageService {
         }
     }
 
-    async saveStages(stages: Stage[]): Promise<void> {
-        await this.ensureInitialized();
+    async saveStages(projectId: string, stages: Stage[]): Promise<void> {
+        await this.initializeProject(projectId);
         await fs.writeFile(
-            path.join(this.baseDir, 'stages.json'),
+            path.join(this.getProjectDir(projectId), 'stages.json'),
             JSON.stringify(stages, null, 2)
         );
     }
@@ -54,10 +118,10 @@ export class StorageService {
         ];
     }
 
-    // --- Contexts ---
-    async getContexts(): Promise<Record<string, ContextItem>> {
-        await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'contexts.json');
+    // --- Contexts (Project Scoped) ---
+    async getContexts(projectId: string): Promise<Record<string, ContextItem>> {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'contexts.json');
         try {
             const data = await fs.readFile(file, 'utf-8');
             return JSON.parse(data);
@@ -67,35 +131,30 @@ export class StorageService {
         }
     }
 
-    async saveContext(context: ContextItem): Promise<void> {
-        await this.ensureInitialized();
-        const contexts = await this.getContexts();
+    async saveContext(projectId: string, context: ContextItem): Promise<void> {
+        await this.initializeProject(projectId);
+        const contexts = await this.getContexts(projectId);
         contexts[context.id] = context;
         await fs.writeFile(
-            path.join(this.baseDir, 'contexts.json'),
+            path.join(this.getProjectDir(projectId), 'contexts.json'),
             JSON.stringify(contexts, null, 2)
         );
     }
 
-    async deleteContext(id: string): Promise<void> {
-        await this.ensureInitialized();
-        const contexts = await this.getContexts();
+    async deleteContext(projectId: string, id: string): Promise<void> {
+        await this.initializeProject(projectId);
+        const contexts = await this.getContexts(projectId);
         delete contexts[id];
         await fs.writeFile(
-            path.join(this.baseDir, 'contexts.json'),
+            path.join(this.getProjectDir(projectId), 'contexts.json'),
             JSON.stringify(contexts, null, 2)
         );
     }
 
-    // --- Sessions ---
-    /**
-     * Lists session metadata (excluding full message history) for efficiency.
-     * Includes a short preview of the last message.
-     * @returns Array of session metadata sorted by most recently updated.
-     */
-    async listSessions(): Promise<SessionMetadata[]> {
-        await this.ensureInitialized();
-        const sessionsDir = path.join(this.baseDir, 'sessions');
+    // --- Sessions (Project Scoped) ---
+    async listSessions(projectId: string): Promise<SessionMetadata[]> {
+        await this.initializeProject(projectId);
+        const sessionsDir = path.join(this.getProjectDir(projectId), 'sessions');
         try {
             const files = await fs.readdir(sessionsDir);
             const sessions: SessionMetadata[] = [];
@@ -124,9 +183,9 @@ export class StorageService {
         }
     }
 
-    async getSession(id: string): Promise<Session | null> {
-        await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'sessions', `${id}.json`);
+    async getSession(projectId: string, id: string): Promise<Session | null> {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'sessions', `${id}.json`);
         try {
             const data = await fs.readFile(file, 'utf-8');
             return JSON.parse(data);
@@ -136,10 +195,10 @@ export class StorageService {
         }
     }
 
-    async saveSession(session: Session): Promise<void> {
-        await this.ensureInitialized();
+    async saveSession(projectId: string, session: Session): Promise<void> {
+        await this.initializeProject(projectId);
         await fs.writeFile(
-            path.join(this.baseDir, 'sessions', `${session.id}.json`),
+            path.join(this.getProjectDir(projectId), 'sessions', `${session.id}.json`),
             JSON.stringify(session, null, 2)
         );
     }
@@ -149,13 +208,105 @@ export class StorageService {
      * Silently ignores if the file does not exist (ENOENT).
      * @param id - The ID of the session to delete.
      */
-    public async deleteSession(id: string): Promise<void> {
-        await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'sessions', `${id}.json`);
+    /**
+     * Deletes the session file associated with the given ID.
+     * Silently ignores if the file does not exist (ENOENT).
+     * @param id - The ID of the session to delete.
+     */
+    public async deleteSession(projectId: string, id: string): Promise<void> {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'sessions', `${id}.json`);
         try {
             await fs.unlink(file);
         } catch (error: any) {
             if (error.code !== 'ENOENT') throw error;
+        }
+    }
+
+    // --- Agents (Global & Project Scoped) ---
+
+    async listAgents(projectId?: string): Promise<import('./types.js').AgentDefinition[]> {
+        await this.ensureInitialized();
+        const agents: import('./types.js').AgentDefinition[] = [];
+
+        // 1. Load Global Agents
+        const globalFile = path.join(this.baseDir, 'agents.json');
+        try {
+            const data = await fs.readFile(globalFile, 'utf-8');
+            agents.push(...JSON.parse(data));
+        } catch (error: any) {
+            if (error.code !== 'ENOENT') console.error("Failed to load global agents", error);
+        }
+
+        // 2. Load Project Agents if projectId provided
+        if (projectId) {
+            await this.initializeProject(projectId);
+            const projectFile = path.join(this.getProjectDir(projectId), 'agents.json');
+            try {
+                const data = await fs.readFile(projectFile, 'utf-8');
+                agents.push(...JSON.parse(data));
+            } catch (error: any) {
+                if (error.code !== 'ENOENT') console.error(`Failed to load agents for project ${projectId}`, error);
+            }
+        }
+
+        return agents;
+    }
+
+    async saveAgent(agent: import('./types.js').AgentDefinition): Promise<void> {
+        if (agent.scope === 'global') {
+            await this.ensureInitialized();
+            const globalFile = path.join(this.baseDir, 'agents.json');
+            let agents: import('./types.js').AgentDefinition[] = [];
+            try {
+                const data = await fs.readFile(globalFile, 'utf-8');
+                agents = JSON.parse(data);
+            } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
+
+            const idx = agents.findIndex(a => a.id === agent.id);
+            if (idx >= 0) agents[idx] = agent;
+            else agents.push(agent);
+
+            await fs.writeFile(globalFile, JSON.stringify(agents, null, 2));
+        } else {
+            if (!agent.projectId) throw new Error("Project ID required for project-scoped agent");
+            await this.initializeProject(agent.projectId);
+            const projectFile = path.join(this.getProjectDir(agent.projectId), 'agents.json');
+
+            let agents: import('./types.js').AgentDefinition[] = [];
+            try {
+                const data = await fs.readFile(projectFile, 'utf-8');
+                agents = JSON.parse(data);
+            } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
+
+            const idx = agents.findIndex(a => a.id === agent.id);
+            if (idx >= 0) agents[idx] = agent;
+            else agents.push(agent);
+
+            await fs.writeFile(projectFile, JSON.stringify(agents, null, 2));
+        }
+    }
+
+    async deleteAgent(id: string, scope: 'global' | 'project', projectId?: string): Promise<void> {
+        if (scope === 'global') {
+            await this.ensureInitialized();
+            const globalFile = path.join(this.baseDir, 'agents.json');
+            try {
+                const data = await fs.readFile(globalFile, 'utf-8');
+                const agents: import('./types.js').AgentDefinition[] = JSON.parse(data);
+                const newAgents = agents.filter(a => a.id !== id);
+                await fs.writeFile(globalFile, JSON.stringify(newAgents, null, 2));
+            } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
+        } else {
+            if (!projectId) throw new Error("Project ID required to delete project-scoped agent");
+            await this.initializeProject(projectId);
+            const projectFile = path.join(this.getProjectDir(projectId), 'agents.json');
+            try {
+                const data = await fs.readFile(projectFile, 'utf-8');
+                const agents: import('./types.js').AgentDefinition[] = JSON.parse(data);
+                const newAgents = agents.filter(a => a.id !== id);
+                await fs.writeFile(projectFile, JSON.stringify(newAgents, null, 2));
+            } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
         }
     }
 }

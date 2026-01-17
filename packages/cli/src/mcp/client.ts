@@ -49,6 +49,19 @@ export class McpClientManager {
         }
     }
 
+    public async disconnectAll(): Promise<void> {
+        console.log("[MCP] Disconnecting all servers...");
+        for (const [name, client] of this.clients.entries()) {
+            try {
+                await client.close();
+                console.log(`[MCP] Disconnected '${name}'`);
+            } catch (err) {
+                console.error(`[MCP] Error disconnecting '${name}':`, err);
+            }
+        }
+        this.clients.clear();
+    }
+
     public async listTools(): Promise<ToolDefinition[]> {
         const allTools: ToolDefinition[] = [];
 

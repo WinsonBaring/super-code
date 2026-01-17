@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Paperclip, X } from 'lucide-react';
+import { Send, Paperclip, X, Plus } from 'lucide-react';
 import './App.css';
 import { Sidebar } from './components/Sidebar';
 import { SettingsModal } from './components/SettingsModal';
@@ -8,6 +8,12 @@ import { KanbanBoard } from './components/KanbanBoard';
 import { ContextPanel } from './components/ContextPanel';
 import { TimelineView } from './components/TimelineView';
 import { SessionPreview } from './components/SessionPreview';
+import { WelcomeScreen } from './components/WelcomeScreen';
+import { ProjectTabBar } from './components/ProjectTabBar';
+import { NewTaskModal } from './components/NewTaskModal';
+import { AgentsView } from './components/AgentsView';
+import { IdeLayout } from './components/IdeLayout';
+
 
 interface Message {
   id?: string;
@@ -23,10 +29,16 @@ function App() {
   const [attachments, setAttachments] = useState<{ type: 'image' | 'text' | 'file'; content: string; mimeType: string; filename?: string }[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'chat' | 'settings' | 'board' | 'context' | 'timeline' | 'preview'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'board' | 'settings' | 'preview' | 'context' | 'agents' | 'timeline'>('board');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [previewSessionId, setPreviewSessionId] = useState<string | null>(null);
   const [previewMessages, setPreviewMessages] = useState<Message[]>([]);
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
+  const [openProjects, setOpenProjects] = useState<{ id: string; name: string }[]>([]);
+
+  // New Task Modal
+  const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
+
 
   // Auto-scroll to bottom of chat
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -231,104 +243,215 @@ function App() {
     }
   };
 
+
+
+  const clearSessionState = () => {
+    setMessages([]);
+    setCurrentSessionId(null);
+    setAttachments([]);
+    setPreviewSessionId(null);
+    setPreviewMessages([]);
+    setActiveTab('board');
+  };
+
+  const handleProjectSelected = async (projectId: string) => {
+    try {
+      // 1. Get project details to add to tabs
+      // In a real app we might fetch this, but for now we might need the list from welcome screen
+      // or just fetch list here to find name.
+      const projects = await window.electronAPI?.listProjects() || [];
+      const project = projects.find((p: any) => p.id === projectId);
+
+      if (project) {
+        setOpenProjects(prev => {
+          if (prev.find(p => p.id === projectId)) return prev;
+          return [...prev, { id: project.id, name: project.name }];
+        });
+
+        // 2. Select project in backend
+        await window.electronAPI?.selectProject(projectId);
+
+        // 3. Update active state and CLEAR session
+        setCurrentProjectId(projectId);
+        clearSessionState();
+      }
+    } catch (err) {
+      console.error("Failed to select project", err);
+    }
+  };
+
+  const closeProjectTab = (projectId: string) => {
+    setOpenProjects(prev => prev.filter(p => p.id !== projectId));
+    if (currentProjectId === projectId) {
+      setCurrentProjectId(null);
+      clearSessionState();
+    }
+  };
+
+  if (!currentProjectId && openProjects.length === 0) {
+    return <WelcomeScreen onProjectSelected={handleProjectSelected} />;
+  }
+
   return (
     <div className="app-layout">
-      <Sidebar activeTab={activeTab === 'preview' ? 'board' : activeTab} onTabChange={(tab: any) => handleTabChange(tab)} />
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+        {/* Tab Bar at the top */}
+        <ProjectTabBar
+          openProjects={openProjects}
+          activeProjectId={currentProjectId}
+          onSelectProject={async (id) => {
+            // Switching tabs also triggers backend switch + state clear
+            await window.electronAPI?.selectProject(id);
+            setCurrentProjectId(id);
+            clearSessionState();
+          }}
+          onCloseProject={closeProjectTab}
+          onNewProject={() => {
+            setCurrentProjectId(null); // Shows Welcome Screen
+            // Note: session state will naturally be cleared when we select a new project later
+          }}
+        />
 
-      <main className="main-content">
-        {activeTab === 'chat' ? (
-          <div className="chat-view">
-            <header className="chat-header">
-              <h1>Super Code</h1>
-            </header>
+        <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
+          {currentProjectId ? (
+            <>
+              <Sidebar
+                activeTab={activeTab === 'preview' ? 'board' : activeTab}
+                onTabChange={(tab: any) => handleTabChange(tab)}
+                onSwitchProject={() => setCurrentProjectId(null)} // Keeps tabs open, just shows welcome
+              />
 
-            <div className="messages-area">
-              {messages.length === 0 && (
-                <div className="message system">
-                  Start a conversation with your agent.
-                </div>
-              )}
-              {messages.map((m, i) => (
-                <ChatMessage
-                  key={m.id || i} // Use ID if available, else index
-                  id={m.id}
-                  role={m.role}
-                  content={m.content}
-                  attachments={m.attachments}
-                  onFork={handleFork}
-                  onRewind={handleRewind}
-                />
-              ))}
-              {isLoading && <div className="message agent loading">Thinking...</div>}
-              <div ref={messagesEndRef} />
-            </div>
+              <main className="main-content">
+                {activeTab === 'chat' ? (
 
-            <div className="input-container">
-              {attachments.length > 0 && (
-                <div className="attachments-preview">
-                  {attachments.map((att, i) => (
-                    <div key={i} className="attachment-chip">
-                      <span>{att.filename || 'Attachment'}</span>
-                      <button onClick={() => setAttachments(prev => prev.filter((_, idx) => idx !== i))}><X size={12} /></button>
+                  <IdeLayout>
+                    <div className="chat-view" style={{ height: '100%' }}>
+                      <header className="chat-header">
+                        <h1>Super Code</h1>
+                      </header>
+
+                      <div className="messages-area">
+                        {messages.length === 0 && (
+                          <div className="message system">
+                            Start a conversation with your agent.
+                          </div>
+                        )}
+                        {messages.map((m, i) => (
+                          <ChatMessage
+                            key={m.id || i} // Use ID if available, else index
+                            id={m.id}
+                            role={m.role}
+                            content={m.content}
+                            attachments={m.attachments}
+                            onFork={handleFork}
+                            onRewind={handleRewind}
+                          />
+                        ))}
+                        {isLoading && <div className="message agent loading">Thinking...</div>}
+                        <div ref={messagesEndRef} />
+                      </div>
+
+                      <div className="input-container">
+                        {attachments.length > 0 && (
+                          <div className="attachments-preview">
+                            {attachments.map((att, i) => (
+                              <div key={i} className="attachment-chip">
+                                <span>{att.filename || 'Attachment'}</span>
+                                <button onClick={() => setAttachments(prev => prev.filter((_, idx) => idx !== i))}><X size={12} /></button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="input-wrapper">
+                          <button className="attach-btn" onClick={() => fileInputRef.current?.click()}>
+                            <Paperclip size={18} />
+                          </button>
+                          <input
+                            type="file"
+                            ref={fileInputRef}
+                            style={{ display: 'none' }}
+                            onChange={handleFileSelect}
+                          />
+                          <textarea
+                            className="chat-input"
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault();
+                                sendMessage();
+                              }
+                            }}
+                            placeholder="Type a message..."
+                            rows={1}
+                          />
+                          <button className="send-btn" onClick={sendMessage} disabled={isLoading || (!input.trim() && attachments.length === 0)}>
+                            <Send size={18} />
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
-              <div className="input-wrapper">
-                <button className="attach-btn" onClick={() => fileInputRef.current?.click()}>
-                  <Paperclip size={18} />
-                </button>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  style={{ display: 'none' }}
-                  onChange={handleFileSelect}
-                />
-                <textarea
-                  className="chat-input"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      sendMessage();
-                    }
-                  }}
-                  placeholder="Type a message..."
-                  rows={1}
-                />
-                <button className="send-btn" onClick={sendMessage} disabled={isLoading || (!input.trim() && attachments.length === 0)}>
-                  <Send size={18} />
-                </button>
-              </div>
+                  </IdeLayout>
+                ) : activeTab === 'board' ? (
+                  <div className="board-view" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                    <header className="chat-header" style={{ justifyContent: 'space-between' }}>
+                      <h1>Project Board</h1>
+                      <button className="btn-primary" onClick={() => setIsNewTaskModalOpen(true)} style={{ gap: '8px' }}>
+                        <Plus size={16} /> New Task
+                      </button>
+                    </header>
+                    <div style={{ flex: 1, overflow: 'hidden' }}>
+                      <KanbanBoard
+                        onSessionSelect={handleSessionSelect}
+                        onSessionDelete={handleSessionDelete}
+                        onNewSession={() => setIsNewTaskModalOpen(true)}
+                      />
+                    </div>
+                  </div>
+                ) : activeTab === 'agents' ? (
+                  <AgentsView />
+                ) : activeTab === 'context' ? (
+                  <ContextPanel />
+                ) : (
+                  <TimelineView onSessionSelect={handleSessionSelect} />
+                )}
+                {activeTab === 'preview' && previewSessionId && (
+                  <SessionPreview
+                    sessionId={previewSessionId}
+                    messages={previewMessages}
+                    onBack={() => setActiveTab('board')}
+                    onContinue={handleSessionContinue}
+                    onDelete={() => handleSessionDelete(previewSessionId)}
+                  />
+                )}
+              </main>
+            </>
+          ) : (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <WelcomeScreen onProjectSelected={handleProjectSelected} />
             </div>
-          </div>
-        ) : activeTab === 'board' ? (
-          <div className="board-view" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <header className="chat-header">
-              <h1>Project Board</h1>
-            </header>
-            <div style={{ flex: 1, overflow: 'hidden' }}>
-              <KanbanBoard onSessionSelect={handleSessionSelect} onSessionDelete={handleSessionDelete} />
-            </div>
-          </div>
-        ) : activeTab === 'context' ? (
-          <ContextPanel />
-        ) : (
-          <TimelineView onSessionSelect={handleSessionSelect} />
-        )}
-        {activeTab === 'preview' && previewSessionId && (
-          <SessionPreview
-            sessionId={previewSessionId}
-            messages={previewMessages}
-            onBack={() => setActiveTab('board')}
-            onContinue={handleSessionContinue}
-            onDelete={() => handleSessionDelete(previewSessionId)}
-          />
-        )}
-      </main>
-
+          )}
+        </div>
+      </div>
       <SettingsModal isOpen={isSettingsOpen} onClose={handleSettingsClose} />
+      <NewTaskModal
+        isOpen={isNewTaskModalOpen}
+        onClose={() => setIsNewTaskModalOpen(false)}
+        onCreate={async (data) => {
+          if (!window.electronAPI) return;
+          const newSession = await window.electronAPI.createSession(
+            data.title,
+            data.description,
+            data.taskType,
+            data.agentId
+          );
+          if (newSession && newSession.id) {
+            setMessages([]);
+            setCurrentSessionId(newSession.id);
+            setActiveTab('chat');
+          }
+        }}
+      />
     </div>
   );
 }

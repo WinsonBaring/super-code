@@ -9,7 +9,10 @@ export interface AppConfig {
     mcpServers?: Record<string, MCPServerConfig>;
 }
 export declare class ConfigLoader {
-    private configPath;
-    constructor(configPath?: string);
-    load(): AppConfig;
+    private globalConfigPath;
+    constructor(customGlobalPath?: string);
+    load(projectId?: string): AppConfig;
+    private loadConfigFile;
+    private mergeConfigs;
+    private getDefaultConfig;
 }

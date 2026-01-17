@@ -7,37 +7,40 @@ export declare class Orchestrator {
     private storage;
     private contextEngine;
     private currentSessionId;
+    private _currentProjectId;
+    get currentProjectId(): string | null;
+    private configLoader;
     constructor(configPath?: string);
+    private reloadConfig;
     handleInput(input: string, attachments?: import('./types.js').Attachment[]): Promise<string>;
     handleInputStream(input: string, attachments?: import('./types.js').Attachment[]): AsyncGenerator<string, string, void>;
-    /**
-     * Creates a new session with the given title.
-     * Initializes it with the default stage (usually 'planning').
-     * @param title - The display title for the session.
-     * @returns The newly created session ID.
-     */
-    createSession(title?: string): Promise<string>;
-    loadSession(sessionId: string): Promise<Session['messages']>;
-    /**
-     * Lists all available sessions with metadata.
-     * Useful for displaying the session history or conducting a review.
-     */
+    private ensureProjectAndSession;
+    getSessions(projectId: string): Promise<any[]>;
+    createSession(projectId: string, title?: string, description?: string, taskType?: any, agentId?: string): Promise<any>;
+    loadSession(projectId: string, sessionId: string): Promise<Session['messages']>;
     listSessions(): Promise<import("./types.js").SessionMetadata[]>;
-    getStages(): Promise<import("./types.js").Stage[]>;
-    updateSessionStage(sessionId: string, stageId: string): Promise<void>;
-    /**
-     * Deletes a session permanently from storage.
-     * If the deleted session is the current one, it resets the active session state.
-     * @param sessionId - The ID of the session to delete.
-     */
-    deleteSession(sessionId: string): Promise<void>;
+    deleteSession(projectId: string, sessionId: string): Promise<void>;
+    getStages(projectId: string): Promise<import("./types.js").Stage[]>;
+    updateSessionStage(projectId: string, sessionId: string, stageId: string): Promise<void>;
+    listAgents(projectId: string): Promise<any[]>;
+    saveAgent(agent: any): Promise<void>;
+    deleteAgent(id: string, scope: 'global' | 'project', projectId?: string): Promise<void>;
     private saveCurrentSession;
     forkSession(sessionId: string, messageId: string): Promise<string>;
     truncateSession(sessionId: string, messageId: string): Promise<void>;
-    getContexts(): Promise<[string, import("./types.js").ContextItem][]>;
+    getContexts(): Promise<Record<string, import("./types.js").ContextItem>>;
     createContext(name: string, content: string): Promise<import("./types.js").ContextItem>;
     updateContext(id: string, content: string): Promise<void>;
     deleteContext(id: string): Promise<void>;
     addContextToSession(sessionId: string, contextId: string): Promise<void>;
     removeContextFromSession(sessionId: string, contextId: string): Promise<void>;
+    listProjects(): Promise<import("./types.js").Project[]>;
+    createProject(name: string, path?: string, initGit?: boolean): Promise<{
+        id: `${string}-${string}-${string}-${string}-${string}`;
+        name: string;
+        path: string | undefined;
+        createdAt: number;
+        lastAccessedAt: number;
+    }>;
+    selectProject(projectId: string): Promise<void>;
 }

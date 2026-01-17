@@ -6,7 +6,7 @@ export class ContextEngine {
         this.storage = storage;
         this.llm = llm;
     }
-    async createContext(name, content) {
+    async createContext(projectId, name, content) {
         const item = {
             id: randomUUID(),
             name,
@@ -14,29 +14,29 @@ export class ContextEngine {
             createdAt: Date.now(),
             updatedAt: Date.now()
         };
-        await this.storage.saveContext(item);
+        await this.storage.saveContext(projectId, item);
         return item;
     }
-    async updateContext(id, content) {
-        const contexts = await this.storage.getContexts();
+    async updateContext(projectId, id, content) {
+        const contexts = await this.storage.getContexts(projectId);
         const item = contexts[id];
         if (!item)
             throw new Error("Context not found");
         item.content = content;
         item.updatedAt = Date.now();
-        await this.storage.saveContext(item);
+        await this.storage.saveContext(projectId, item);
     }
-    async getContexts() {
+    async getContexts(projectId) {
         // storage.getContexts returns Record<string, ContextItem>
-        const map = await this.storage.getContexts();
+        const map = await this.storage.getContexts(projectId);
         return Object.entries(map);
     }
-    async getContext(id) {
-        const contexts = await this.storage.getContexts();
+    async getContext(projectId, id) {
+        const contexts = await this.storage.getContexts(projectId);
         return contexts[id];
     }
-    async deleteContext(id) {
-        await this.storage.deleteContext(id);
+    async deleteContext(projectId, id) {
+        await this.storage.deleteContext(projectId, id);
     }
     // Future: Auto-summarization
     async analyzeAndExtract(messages) {

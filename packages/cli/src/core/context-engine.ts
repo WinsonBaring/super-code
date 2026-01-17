@@ -9,7 +9,7 @@ export class ContextEngine {
         private llm: LLMProvider
     ) { }
 
-    async createContext(name: string, content: string): Promise<ContextItem> {
+    async createContext(projectId: string, name: string, content: string): Promise<ContextItem> {
         const item: ContextItem = {
             id: randomUUID(),
             name,
@@ -17,33 +17,33 @@ export class ContextEngine {
             createdAt: Date.now(),
             updatedAt: Date.now()
         };
-        await this.storage.saveContext(item);
+        await this.storage.saveContext(projectId, item);
         return item;
     }
 
-    async updateContext(id: string, content: string): Promise<void> {
-        const contexts = await this.storage.getContexts();
+    async updateContext(projectId: string, id: string, content: string): Promise<void> {
+        const contexts = await this.storage.getContexts(projectId);
         const item = contexts[id];
         if (!item) throw new Error("Context not found");
 
         item.content = content;
         item.updatedAt = Date.now();
-        await this.storage.saveContext(item);
+        await this.storage.saveContext(projectId, item);
     }
 
-    async getContexts(): Promise<[string, ContextItem][]> {
+    async getContexts(projectId: string): Promise<[string, ContextItem][]> {
         // storage.getContexts returns Record<string, ContextItem>
-        const map = await this.storage.getContexts();
+        const map = await this.storage.getContexts(projectId);
         return Object.entries(map);
     }
 
-    async getContext(id: string): Promise<ContextItem | undefined> {
-        const contexts = await this.storage.getContexts();
+    async getContext(projectId: string, id: string): Promise<ContextItem | undefined> {
+        const contexts = await this.storage.getContexts(projectId);
         return contexts[id];
     }
 
-    async deleteContext(id: string): Promise<void> {
-        await this.storage.deleteContext(id);
+    async deleteContext(projectId: string, id: string): Promise<void> {
+        await this.storage.deleteContext(projectId, id);
     }
 
     // Future: Auto-summarization

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import yaml from 'yaml';
 import { AgentConfig } from '../core/types.js';
 
@@ -15,31 +16,59 @@ export interface AppConfig {
 }
 
 export class ConfigLoader {
-    private configPath: string;
+    private globalConfigPath: string;
 
-    constructor(configPath?: string) {
-        this.configPath = configPath ? path.resolve(configPath) : path.resolve(process.cwd(), 'agents.yaml');
+    constructor(customGlobalPath?: string) {
+        this.globalConfigPath = customGlobalPath
+            ? path.resolve(customGlobalPath)
+            : path.join(os.homedir(), '.super-code', 'config.yaml');
     }
 
-    public load(): AppConfig {
-        if (!fs.existsSync(this.configPath)) {
-            // Return default config if file doesn't exist
-            return {
-                agents: {
-                    default: {
-                        name: 'Default Agent',
-                        model: 'default',
-                        systemPrompt: 'You are a helpful AI assistant.',
-                        tools: []
-                    }
-                }
-            };
+    public load(projectId?: string): AppConfig {
+        const globalConfig = this.loadConfigFile(this.globalConfigPath) || this.getDefaultConfig();
+
+        if (projectId) {
+            const projectConfigPath = path.join(os.homedir(), '.super-code', 'projects', projectId, 'config.yaml');
+            const projectConfig = this.loadConfigFile(projectConfigPath);
+
+            if (projectConfig) {
+                return this.mergeConfigs(globalConfig, projectConfig);
+            }
         }
 
-        const fileContents = fs.readFileSync(this.configPath, 'utf8');
-        const parsed = yaml.parse(fileContents);
+        return globalConfig;
+    }
 
-        // TODO: Validate schema with Zod
-        return parsed as AppConfig;
+    private loadConfigFile(filePath: string): AppConfig | null {
+        if (!fs.existsSync(filePath)) {
+            return null;
+        }
+        try {
+            const fileContents = fs.readFileSync(filePath, 'utf8');
+            return yaml.parse(fileContents) as AppConfig;
+        } catch (e) {
+            console.error(`Failed to load config file at ${filePath}`, e);
+            return null;
+        }
+    }
+
+    private mergeConfigs(base: AppConfig, override: AppConfig): AppConfig {
+        return {
+            agents: { ...base.agents, ...override.agents },
+            mcpServers: { ...base.mcpServers, ...override.mcpServers }
+        };
+    }
+
+    private getDefaultConfig(): AppConfig {
+        return {
+            agents: {
+                default: {
+                    name: 'Default Agent',
+                    model: 'default',
+                    systemPrompt: 'You are a helpful AI assistant.',
+                    tools: []
+                }
+            }
+        };
     }
 }

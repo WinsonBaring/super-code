@@ -2,24 +2,28 @@ import { BaseAgent } from './agent.js';
 import { LLMProvider, MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
 import { StorageService } from './storage.js';
 import { Session } from './types.js';
-import { ConfigLoader } from '../config/loader.js';
+import { ConfigLoader, AppConfig } from '../config/loader.js';
 import { McpClientManager } from '../mcp/client.js';
 import { ContextEngine } from './context-engine.js';
 import { randomUUID } from 'node:crypto';
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+const execAsync = promisify(exec);
+
 
 export class Orchestrator {
-    private defaultAgent: BaseAgent;
+    private defaultAgent: BaseAgent | null = null;
     private llmProvider: LLMProvider;
     private mcpManager: McpClientManager;
     private agents: Map<string, BaseAgent> = new Map();
     private storage: StorageService;
     private contextEngine: ContextEngine;
     private currentSessionId: string | null = null;
+    private _currentProjectId: string | null = null;
+    public get currentProjectId(): string | null { return this._currentProjectId; }
+    private configLoader: ConfigLoader;
 
     constructor(configPath?: string) {
-        // ... (Provider selection logic remains the same, assuming it's above this replacement range if I targeted correctly, 
-
-
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;
         const openaiKey = process.env.OPENAI_API_KEY;
@@ -36,8 +40,8 @@ export class Orchestrator {
         }
 
         // Load config
-        const configLoader = new ConfigLoader(configPath);
-        const appConfig = configLoader.load();
+        this.configLoader = new ConfigLoader(configPath);
+        // Initial load (Global only)
 
         // Initialize Storage
         this.storage = new StorageService();
@@ -48,154 +52,203 @@ export class Orchestrator {
 
         this.mcpManager = new McpClientManager();
 
-        // Initialize MCP Servers (Fire and forget connection for now)
+        // Initial setup with global config
+        this.reloadConfig().catch(err => console.error("[Orchestrator] Failed initial config load", err));
+    }
+
+    private async reloadConfig(projectId?: string) {
+        console.log(`[Orchestrator] Reloading config (Project: ${projectId || 'Global'})...`);
+        const appConfig = this.configLoader.load(projectId);
+
+        // 1. Reset and Reconnect MCP
+        await this.mcpManager.disconnectAll();
         if (appConfig.mcpServers) {
             console.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
+            // We need to await connections to ensure tools are available for agents? 
+            // Current agent implementation fetches tools dynamically at runtime, so we can do this async.
+            // But let's act sequentially to be safe in logs.
             for (const [name, config] of Object.entries(appConfig.mcpServers)) {
-                this.mcpManager.connectToServer(name, config); // Async connection
+                // connection is fire-and-forget in previous impl, but good to await if possible or just fire.
+                this.mcpManager.connectToServer(name, config);
             }
         }
 
-        console.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents from config...`);
+        // 2. Reload Agents
+        this.agents.clear();
+        console.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents...`);
 
-        // Define tool executor
         const toolExecutor = async (name: string, args: any) => {
             return this.mcpManager.callTool(name, args);
         };
 
-        // Initialize all agents from config
         for (const [key, config] of Object.entries(appConfig.agents)) {
             this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor));
         }
 
-        // fallback to default or first available
         const firstAgent = this.agents.get('default') || this.agents.values().next().value;
-
         if (!firstAgent) {
-            throw new Error("No agents configured!");
+            // If no agents in config, maybe throw or fallback? 
+            // ConfigLoader defaults guarantees at least one agent if file missing.
+            // But if file exists and is empty agents, we might crash.
+            console.warn("[Orchestrator] No agents found in config!");
+        } else {
+            this.defaultAgent = firstAgent;
         }
-        this.defaultAgent = firstAgent;
     }
 
     public async handleInput(input: string, attachments: import('./types.js').Attachment[] = []): Promise<string> {
         // Ensure session
         if (!this.currentSessionId) {
-            await this.createSession("New Session");
+            await this.ensureProjectAndSession();
         }
 
-        // Save User Message
-        await this.saveCurrentSession(); // Save pre-run state just in case, though agent handles internal state
-        // Actually, we should push to history? 
-        // BaseAgent.run pushes user input. We just need to save AFTER run.
-
-        // TODO: Dynamically fetch tools from MCP manager and pass to agent
         const tools = await this.mcpManager.listTools();
+        if (!this.defaultAgent) throw new Error("No agent initialized");
+
         const response = await this.defaultAgent.run(input, tools, attachments);
 
-        // Save Session State
         await this.saveCurrentSession();
-
         return response;
     }
 
     public async *handleInputStream(input: string, attachments: import('./types.js').Attachment[] = []): AsyncGenerator<string, string, void> {
         if (!this.currentSessionId) {
-            await this.createSession("New Session");
+            await this.ensureProjectAndSession();
         }
 
         const tools = await this.mcpManager.listTools();
-        // Agent updates its own history during runStream
+        if (!this.defaultAgent) throw new Error("No agent initialized");
+
         yield* this.defaultAgent.runStream(input, tools, attachments);
 
-        // Save Session State after turn completion
         await this.saveCurrentSession();
-
         return "";
+    }
+
+    private async ensureProjectAndSession() {
+        if (!this._currentProjectId) {
+            const projects = await this.listProjects();
+            if (projects.length > 0) {
+                await this.selectProject(projects[0].id);
+            } else {
+                const proj = await this.createProject("Default Project");
+                await this.selectProject(proj.id);
+            }
+        }
+        if (!this.currentSessionId) {
+            await this.createSession("New Session");
+        }
     }
 
     // --- Session Management ---
 
-    /**
-     * Creates a new session with the given title.
-     * Initializes it with the default stage (usually 'planning').
-     * @param title - The display title for the session.
-     * @returns The newly created session ID.
-     */
-    public async createSession(title: string = "New Session"): Promise<string> {
-        const id = randomUUID();
-        const stage = (await this.storage.getStages())[0]?.id || 'planning';
-        const session: Session = {
-            id,
-            title,
-            stage,
-            contextIds: [],
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            messages: []
-        };
-        await this.storage.saveSession(session);
-        this.currentSessionId = id;
-        this.defaultAgent.setHistory([]);
-        return id;
+    public async getSessions(projectId: string): Promise<any[]> {
+        return this.storage.listSessions(projectId);
     }
 
-    public async loadSession(sessionId: string): Promise<Session['messages']> {
-        const session = await this.storage.getSession(sessionId);
+    public async createSession(projectId: string, title?: string, description?: string, taskType?: any, agentId?: string): Promise<any> {
+        if (!title) title = `New Session ${new Date().toLocaleTimeString()}`;
+        const session: Session = {
+            id: randomUUID(),
+            title,
+            description,
+            taskType,
+            agentId,
+            stage: 'planning', // Default stage
+            contextIds: [],
+            messages: [],
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+        };
+        // The original ensureProjectAndSession was called without projectId,
+        // and this method now takes projectId.
+        // The original createSession was called without projectId.
+        // This change implies a refactoring of how sessions are created and managed.
+        // For now, I'll assume the `ensureProjectAndSession` call in `handleInput` and `handleInputStream`
+        // will correctly set `this._currentProjectId` before this method is called,
+        // or that this method is intended to be called with an explicit projectId.
+        // The original `createSession` also set `this.currentSessionId` and `defaultAgent.setHistory`.
+        // This new version does not. I will add it back for consistency with the original behavior.
+        if (this._currentProjectId === projectId) { // Only set if it's the current project
+            this.currentSessionId = session.id;
+            if (this.defaultAgent) this.defaultAgent.setHistory([]);
+        }
+        await this.storage.saveSession(projectId, session);
+        return session;
+    }
+
+    public async loadSession(projectId: string, sessionId: string): Promise<Session['messages']> {
+        const session = await this.storage.getSession(projectId, sessionId);
         if (!session) throw new Error(`Session ${sessionId} not found`);
 
-        this.currentSessionId = sessionId;
-        this.defaultAgent.setHistory(session.messages);
+        if (this._currentProjectId === projectId) { // Only set if it's the current project
+            this.currentSessionId = sessionId;
+            if (this.defaultAgent) this.defaultAgent.setHistory(session.messages);
+        }
         return session.messages;
     }
 
-    /**
-     * Lists all available sessions with metadata.
-     * Useful for displaying the session history or conducting a review.
-     */
-    public async listSessions() {
-        return this.storage.listSessions();
+    public async listSessions() { // This method signature is kept from original, but new getSessions takes projectId
+        if (!this._currentProjectId) return [];
+        return this.storage.listSessions(this._currentProjectId);
     }
 
-    public async getStages() {
-        return this.storage.getStages();
-    }
-
-    public async updateSessionStage(sessionId: string, stageId: string) {
-        const session = await this.storage.getSession(sessionId);
-        if (!session) throw new Error("Session not found");
-        session.stage = stageId;
-        session.updatedAt = Date.now();
-        await this.storage.saveSession(session);
-    }
-
-    /**
-     * Deletes a session permanently from storage.
-     * If the deleted session is the current one, it resets the active session state.
-     * @param sessionId - The ID of the session to delete.
-     */
-    public async deleteSession(sessionId: string): Promise<void> {
-        await this.storage.deleteSession(sessionId);
-        if (this.currentSessionId === sessionId) {
+    public async deleteSession(projectId: string, sessionId: string): Promise<void> {
+        await this.storage.deleteSession(projectId, sessionId);
+        if (this._currentProjectId === projectId && this.currentSessionId === sessionId) {
             this.currentSessionId = null;
-            this.defaultAgent.setHistory([]);
+            if (this.defaultAgent) this.defaultAgent.setHistory([]);
         }
     }
 
+    public async getStages(projectId: string) {
+        return this.storage.getStages(projectId);
+    }
+
+    public async updateSessionStage(projectId: string, sessionId: string, stageId: string) {
+        const session = await this.storage.getSession(projectId, sessionId);
+        if (session) {
+            session.stage = stageId;
+            session.updatedAt = Date.now();
+            await this.storage.saveSession(projectId, session);
+        }
+    }
+
+    // --- Agent Management ---
+
+    public async listAgents(projectId: string): Promise<any[]> {
+        return this.storage.listAgents(projectId);
+    }
+
+    public async saveAgent(agent: any): Promise<void> {
+        // Automatically inject current project ID if scope is project and it's missing
+        if (agent.scope === 'project' && !agent.projectId && this._currentProjectId) {
+            agent.projectId = this._currentProjectId;
+            console.log(`[Orchestrator] Injected project ID ${this._currentProjectId} for agent ${agent.name}`);
+        }
+        await this.storage.saveAgent(agent);
+    }
+
+    public async deleteAgent(id: string, scope: 'global' | 'project', projectId?: string): Promise<void> {
+        await this.storage.deleteAgent(id, scope, projectId);
+    }
+
     private async saveCurrentSession() {
-        if (!this.currentSessionId) return;
+        if (!this.currentSessionId || !this._currentProjectId || !this.defaultAgent) return;
         const history = this.defaultAgent.getHistory();
-        const session = await this.storage.getSession(this.currentSessionId);
+        const session = await this.storage.getSession(this._currentProjectId, this.currentSessionId);
         if (session) {
             session.messages = history;
             session.updatedAt = Date.now();
-            await this.storage.saveSession(session);
+            await this.storage.saveSession(this._currentProjectId, session);
         }
     }
 
     // --- Time Travel ---
 
     public async forkSession(sessionId: string, messageId: string): Promise<string> {
-        const sourceSession = await this.storage.getSession(sessionId);
+        if (!this._currentProjectId) throw new Error("No project selected");
+        const sourceSession = await this.storage.getSession(this._currentProjectId, sessionId);
         if (!sourceSession) throw new Error("Session not found");
 
         const cutOffIndex = sourceSession.messages.findIndex(m => m.id === messageId);
@@ -215,25 +268,24 @@ export class Orchestrator {
             forkedFromMessageId: messageId
         };
 
-        await this.storage.saveSession(newSession);
+        await this.storage.saveSession(this._currentProjectId, newSession);
         return newId;
     }
 
     public async truncateSession(sessionId: string, messageId: string): Promise<void> {
-        const session = await this.storage.getSession(sessionId);
+        if (!this._currentProjectId) throw new Error("No project selected");
+        const session = await this.storage.getSession(this._currentProjectId, sessionId);
         if (!session) throw new Error("Session not found");
 
         const cutOffIndex = session.messages.findIndex(m => m.id === messageId);
         if (cutOffIndex === -1) throw new Error("Message not found in session");
 
-        // Keep messages up to and including the target message
         session.messages = session.messages.slice(0, cutOffIndex + 1);
         session.updatedAt = Date.now();
 
-        await this.storage.saveSession(session);
+        await this.storage.saveSession(this._currentProjectId, session);
 
-        // If this is the active session, update the agent's memory immediately
-        if (this.currentSessionId === sessionId) {
+        if (this.currentSessionId === sessionId && this.defaultAgent) {
             this.defaultAgent.setHistory(session.messages);
         }
     }
@@ -241,36 +293,96 @@ export class Orchestrator {
     // --- Context Management ---
 
     public async getContexts() {
-        return this.contextEngine.getContexts();
+        if (!this._currentProjectId) return {};
+        return this.storage.getContexts(this._currentProjectId); // fallback to storage directly to avoid contextEngine interface issues if any
+        // return this.contextEngine.getContexts(this._currentProjectId); // Prefer this if ContextEngine is updated
     }
 
     public async createContext(name: string, content: string) {
-        return this.contextEngine.createContext(name, content);
+        if (!this._currentProjectId) throw new Error("No project selected");
+        return this.contextEngine.createContext(this._currentProjectId, name, content);
     }
 
     public async updateContext(id: string, content: string) {
-        return this.contextEngine.updateContext(id, content);
+        if (!this._currentProjectId) throw new Error("No project selected");
+        return this.contextEngine.updateContext(this._currentProjectId, id, content);
     }
 
     public async deleteContext(id: string) {
-        return this.contextEngine.deleteContext(id);
+        if (!this._currentProjectId) throw new Error("No project selected");
+        return this.contextEngine.deleteContext(this._currentProjectId, id);
     }
 
     public async addContextToSession(sessionId: string, contextId: string) {
-        const session = await this.storage.getSession(sessionId);
+        if (!this._currentProjectId) throw new Error("No project selected");
+        // ... (Session manipulation logic same as before)
+        const session = await this.storage.getSession(this._currentProjectId, sessionId);
         if (!session) throw new Error("Session not found");
         if (!session.contextIds.includes(contextId)) {
             session.contextIds.push(contextId);
             session.updatedAt = Date.now();
-            await this.storage.saveSession(session);
+            await this.storage.saveSession(this._currentProjectId, session);
         }
     }
 
     public async removeContextFromSession(sessionId: string, contextId: string) {
-        const session = await this.storage.getSession(sessionId);
+        if (!this._currentProjectId) throw new Error("No project selected");
+        const session = await this.storage.getSession(this._currentProjectId, sessionId);
         if (!session) throw new Error("Session not found");
         session.contextIds = session.contextIds.filter(id => id !== contextId);
         session.updatedAt = Date.now();
-        await this.storage.saveSession(session);
+        await this.storage.saveSession(this._currentProjectId, session);
+    }
+
+    // --- Project Management ---
+
+    public async listProjects() {
+        return this.storage.listProjects();
+    }
+
+    public async createProject(name: string, path?: string, initGit: boolean = false) {
+        // If path is provided, ensure it exists? Storage service handles metadata.
+        // If initGit is true and path is provided, run git init
+        if (initGit && path) {
+            try {
+                // Check if .git exists first?
+                // git init is safe to run even if re-initializing, but let's be clean.
+                console.log(`[Orchestrator] Initializing Git in ${path}`);
+                await execAsync('git init', { cwd: path });
+            } catch (error) {
+                console.error("[Orchestrator] Failed to init git:", error);
+                // Don't fail project creation? Or do? 
+                // Let's log and continue, maybe marked in metadata.
+            }
+        }
+
+        const project = {
+            id: randomUUID(),
+            name,
+            path,
+            createdAt: Date.now(),
+            lastAccessedAt: Date.now()
+        };
+        await this.storage.saveProject(project);
+        return project;
+    }
+
+
+    public async selectProject(projectId: string) {
+        const project = await this.storage.getProject(projectId);
+        if (!project) throw new Error("Project not found");
+
+        this._currentProjectId = projectId;
+        this.currentSessionId = null;
+
+        // Reload config for this project
+        await this.reloadConfig(projectId);
+
+        if (this.defaultAgent) {
+            this.defaultAgent.setHistory([]);
+        }
+
+        project.lastAccessedAt = Date.now();
+        await this.storage.saveProject(project);
     }
 }

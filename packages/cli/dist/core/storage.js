@@ -1,25 +1,80 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 export class StorageService {
     baseDir;
     initialized = false;
     constructor(baseDir) {
         // Default to .super-code/storage in the current working directory
-        this.baseDir = baseDir || path.join(process.cwd(), '.super-code', 'storage');
+        this.baseDir = baseDir || path.join(os.homedir(), '.super-code');
     }
     async initialize() {
         await fs.mkdir(this.baseDir, { recursive: true });
-        await fs.mkdir(path.join(this.baseDir, 'sessions'), { recursive: true });
         this.initialized = true;
     }
     async ensureInitialized() {
         if (!this.initialized)
             await this.initialize();
     }
-    // --- Stages ---
-    async getStages() {
+    // --- Project Registry ---
+    async listProjects() {
         await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'stages.json');
+        const file = path.join(this.baseDir, 'projects.json');
+        try {
+            const data = await fs.readFile(file, 'utf-8');
+            return JSON.parse(data);
+        }
+        catch (error) {
+            if (error.code === 'ENOENT')
+                return [];
+            throw error;
+        }
+    }
+    async saveProject(project) {
+        await this.ensureInitialized();
+        const projects = await this.listProjects();
+        const index = projects.findIndex(p => p.id === project.id);
+        if (index >= 0) {
+            projects[index] = project;
+        }
+        else {
+            projects.push(project);
+        }
+        await fs.writeFile(path.join(this.baseDir, 'projects.json'), JSON.stringify(projects, null, 2));
+    }
+    async getProject(id) {
+        const projects = await this.listProjects();
+        return projects.find(p => p.id === id) || null;
+    }
+    async deleteProject(id) {
+        await this.ensureInitialized();
+        // 1. Remove from registry
+        const projects = await this.listProjects();
+        const newProjects = projects.filter(p => p.id !== id);
+        await fs.writeFile(path.join(this.baseDir, 'projects.json'), JSON.stringify(newProjects, null, 2));
+        // 2. Delete project data folder
+        const projectDir = path.join(this.baseDir, 'projects', id);
+        try {
+            await fs.rm(projectDir, { recursive: true, force: true });
+        }
+        catch (e) {
+            console.error(`Failed to delete project folder for ${id}`, e);
+        }
+    }
+    // --- Project-Scoped Data ---
+    getProjectDir(projectId) {
+        return path.join(this.baseDir, 'projects', projectId);
+    }
+    async initializeProject(projectId) {
+        await this.ensureInitialized();
+        const projectDir = this.getProjectDir(projectId);
+        await fs.mkdir(path.join(projectDir, 'sessions'), { recursive: true });
+        // Ensure other dirs if needed
+    }
+    // --- Stages (Project Scoped) ---
+    async getStages(projectId) {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'stages.json');
         try {
             const data = await fs.readFile(file, 'utf-8');
             return JSON.parse(data);
@@ -31,9 +86,9 @@ export class StorageService {
             throw error;
         }
     }
-    async saveStages(stages) {
-        await this.ensureInitialized();
-        await fs.writeFile(path.join(this.baseDir, 'stages.json'), JSON.stringify(stages, null, 2));
+    async saveStages(projectId, stages) {
+        await this.initializeProject(projectId);
+        await fs.writeFile(path.join(this.getProjectDir(projectId), 'stages.json'), JSON.stringify(stages, null, 2));
     }
     getDefaultStages() {
         return [
@@ -43,10 +98,10 @@ export class StorageService {
             { id: 'done', label: 'Done', order: 4, color: '#64748b' }
         ];
     }
-    // --- Contexts ---
-    async getContexts() {
-        await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'contexts.json');
+    // --- Contexts (Project Scoped) ---
+    async getContexts(projectId) {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'contexts.json');
         try {
             const data = await fs.readFile(file, 'utf-8');
             return JSON.parse(data);
@@ -57,27 +112,22 @@ export class StorageService {
             throw error;
         }
     }
-    async saveContext(context) {
-        await this.ensureInitialized();
-        const contexts = await this.getContexts();
+    async saveContext(projectId, context) {
+        await this.initializeProject(projectId);
+        const contexts = await this.getContexts(projectId);
         contexts[context.id] = context;
-        await fs.writeFile(path.join(this.baseDir, 'contexts.json'), JSON.stringify(contexts, null, 2));
+        await fs.writeFile(path.join(this.getProjectDir(projectId), 'contexts.json'), JSON.stringify(contexts, null, 2));
     }
-    async deleteContext(id) {
-        await this.ensureInitialized();
-        const contexts = await this.getContexts();
+    async deleteContext(projectId, id) {
+        await this.initializeProject(projectId);
+        const contexts = await this.getContexts(projectId);
         delete contexts[id];
-        await fs.writeFile(path.join(this.baseDir, 'contexts.json'), JSON.stringify(contexts, null, 2));
+        await fs.writeFile(path.join(this.getProjectDir(projectId), 'contexts.json'), JSON.stringify(contexts, null, 2));
     }
-    // --- Sessions ---
-    /**
-     * Lists session metadata (excluding full message history) for efficiency.
-     * Includes a short preview of the last message.
-     * @returns Array of session metadata sorted by most recently updated.
-     */
-    async listSessions() {
-        await this.ensureInitialized();
-        const sessionsDir = path.join(this.baseDir, 'sessions');
+    // --- Sessions (Project Scoped) ---
+    async listSessions(projectId) {
+        await this.initializeProject(projectId);
+        const sessionsDir = path.join(this.getProjectDir(projectId), 'sessions');
         try {
             const files = await fs.readdir(sessionsDir);
             const sessions = [];
@@ -108,9 +158,9 @@ export class StorageService {
             throw error;
         }
     }
-    async getSession(id) {
-        await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'sessions', `${id}.json`);
+    async getSession(projectId, id) {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'sessions', `${id}.json`);
         try {
             const data = await fs.readFile(file, 'utf-8');
             return JSON.parse(data);
@@ -121,24 +171,132 @@ export class StorageService {
             throw error;
         }
     }
-    async saveSession(session) {
-        await this.ensureInitialized();
-        await fs.writeFile(path.join(this.baseDir, 'sessions', `${session.id}.json`), JSON.stringify(session, null, 2));
+    async saveSession(projectId, session) {
+        await this.initializeProject(projectId);
+        await fs.writeFile(path.join(this.getProjectDir(projectId), 'sessions', `${session.id}.json`), JSON.stringify(session, null, 2));
     }
     /**
      * Deletes the session file associated with the given ID.
      * Silently ignores if the file does not exist (ENOENT).
      * @param id - The ID of the session to delete.
      */
-    async deleteSession(id) {
-        await this.ensureInitialized();
-        const file = path.join(this.baseDir, 'sessions', `${id}.json`);
+    /**
+     * Deletes the session file associated with the given ID.
+     * Silently ignores if the file does not exist (ENOENT).
+     * @param id - The ID of the session to delete.
+     */
+    async deleteSession(projectId, id) {
+        await this.initializeProject(projectId);
+        const file = path.join(this.getProjectDir(projectId), 'sessions', `${id}.json`);
         try {
             await fs.unlink(file);
         }
         catch (error) {
             if (error.code !== 'ENOENT')
                 throw error;
+        }
+    }
+    // --- Agents (Global & Project Scoped) ---
+    async listAgents(projectId) {
+        await this.ensureInitialized();
+        const agents = [];
+        // 1. Load Global Agents
+        const globalFile = path.join(this.baseDir, 'agents.json');
+        try {
+            const data = await fs.readFile(globalFile, 'utf-8');
+            agents.push(...JSON.parse(data));
+        }
+        catch (error) {
+            if (error.code !== 'ENOENT')
+                console.error("Failed to load global agents", error);
+        }
+        // 2. Load Project Agents if projectId provided
+        if (projectId) {
+            await this.initializeProject(projectId);
+            const projectFile = path.join(this.getProjectDir(projectId), 'agents.json');
+            try {
+                const data = await fs.readFile(projectFile, 'utf-8');
+                agents.push(...JSON.parse(data));
+            }
+            catch (error) {
+                if (error.code !== 'ENOENT')
+                    console.error(`Failed to load agents for project ${projectId}`, error);
+            }
+        }
+        return agents;
+    }
+    async saveAgent(agent) {
+        if (agent.scope === 'global') {
+            await this.ensureInitialized();
+            const globalFile = path.join(this.baseDir, 'agents.json');
+            let agents = [];
+            try {
+                const data = await fs.readFile(globalFile, 'utf-8');
+                agents = JSON.parse(data);
+            }
+            catch (e) {
+                if (e.code !== 'ENOENT')
+                    throw e;
+            }
+            const idx = agents.findIndex(a => a.id === agent.id);
+            if (idx >= 0)
+                agents[idx] = agent;
+            else
+                agents.push(agent);
+            await fs.writeFile(globalFile, JSON.stringify(agents, null, 2));
+        }
+        else {
+            if (!agent.projectId)
+                throw new Error("Project ID required for project-scoped agent");
+            await this.initializeProject(agent.projectId);
+            const projectFile = path.join(this.getProjectDir(agent.projectId), 'agents.json');
+            let agents = [];
+            try {
+                const data = await fs.readFile(projectFile, 'utf-8');
+                agents = JSON.parse(data);
+            }
+            catch (e) {
+                if (e.code !== 'ENOENT')
+                    throw e;
+            }
+            const idx = agents.findIndex(a => a.id === agent.id);
+            if (idx >= 0)
+                agents[idx] = agent;
+            else
+                agents.push(agent);
+            await fs.writeFile(projectFile, JSON.stringify(agents, null, 2));
+        }
+    }
+    async deleteAgent(id, scope, projectId) {
+        if (scope === 'global') {
+            await this.ensureInitialized();
+            const globalFile = path.join(this.baseDir, 'agents.json');
+            try {
+                const data = await fs.readFile(globalFile, 'utf-8');
+                const agents = JSON.parse(data);
+                const newAgents = agents.filter(a => a.id !== id);
+                await fs.writeFile(globalFile, JSON.stringify(newAgents, null, 2));
+            }
+            catch (e) {
+                if (e.code !== 'ENOENT')
+                    throw e;
+            }
+        }
+        else {
+            if (!projectId)
+                throw new Error("Project ID required to delete project-scoped agent");
+            await this.initializeProject(projectId);
+            const projectFile = path.join(this.getProjectDir(projectId), 'agents.json');
+            try {
+                const data = await fs.readFile(projectFile, 'utf-8');
+                const agents = JSON.parse(data);
+                const newAgents = agents.filter(a => a.id !== id);
+                await fs.writeFile(projectFile, JSON.stringify(newAgents, null, 2));
+            }
+            catch (e) {
+                if (e.code !== 'ENOENT')
+                    throw e;
+            }
         }
     }
 }
