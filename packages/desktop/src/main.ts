@@ -25,6 +25,8 @@ function createWindow() {
             contextIsolation: true,
             sandbox: false // Disable sandbox to debug preload
         },
+        titleBarStyle: 'hiddenInset', // Native traffic lights, web content goes to top
+        trafficLightPosition: { x: 12, y: 12 } // Adjust traffic light position
     });
     console.log('Preload script path:', path.join(__dirname, 'preload.cjs'));
 

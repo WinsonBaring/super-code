@@ -9,6 +9,7 @@ interface SidebarProps {
 export function Sidebar({ activeTab, onTabChange }: SidebarProps) {
     return (
         <div className="sidebar">
+            <div className="drag-region" />
             <div className="sidebar-logo">
                 <Box size={28} className="logo-icon" />
             </div>

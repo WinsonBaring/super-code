@@ -15,6 +15,21 @@
     height: 100%;
     position: relative;
     background: var(--bg-app);
+    /* Space for Mac traffic lights */
+    padding-top: 44px;
+}
+
+/* Drag Region */
+.drag-region {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 40px;
+    -webkit-app-region: drag;
+    z-index: 9999;
+    pointer-events: none;
+    /* Let clicks pass through to traffic lights */
 }
 
 /* Chat View */
