@@ -1,6 +1,7 @@
 .sidebar {
     width: 64px;
     height: 100vh;
+    box-sizing: border-box;
     background-color: var(--bg-sidebar);
     border-right: 1px solid var(--border-subtle);
     display: flex;
