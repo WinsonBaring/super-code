@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { OpenAI } from 'openai';
-import { Message, ToolDefinition, ToolCall } from './types.js';
+import { Message, ToolDefinition, ToolCall, StreamChunk } from './types.js';
 
 export interface GenerationResult {
     content: string;
@@ -16,14 +16,34 @@ export interface LLMProvider {
         messages: Message[],
         tools?: ToolDefinition[]
     ): Promise<GenerationResult>;
+
+    generateStream(
+        messages: Message[],
+        tools?: ToolDefinition[]
+    ): AsyncGenerator<StreamChunk, GenerationResult, void>;
 }
 
 export class MockLLMProvider implements LLMProvider {
     async generate(messages: Message[], tools?: ToolDefinition[]): Promise<GenerationResult> {
         const lastMsg = messages[messages.length - 1];
-        console.log('[MockLLM] Generating response for:', lastMsg.content);
         return {
             content: `[MOCK] I received: "${lastMsg.content}". I can't do much yet!`,
+            usage: { inputTokens: 10, outputTokens: 10 }
+        };
+    }
+
+    async *generateStream(messages: Message[], tools?: ToolDefinition[]): AsyncGenerator<StreamChunk, GenerationResult, void> {
+        const lastMsg = messages[messages.length - 1];
+        const text = `[MOCK STREAM] I received: "${lastMsg.content}". Streaming is working!`;
+        const tokens = text.split(" ");
+
+        for (const token of tokens) {
+            yield { type: 'content', content: token + " " };
+            await new Promise(resolve => setTimeout(resolve, 50)); // Sim delay
+        }
+
+        return {
+            content: text,
             usage: { inputTokens: 10, outputTokens: 10 }
         };
     }
@@ -52,6 +72,29 @@ export class GoogleGenAIProvider implements LLMProvider {
             return { content: `Error calling Gemini: ${err.message}` };
         }
     }
+
+    async *generateStream(messages: Message[], tools?: ToolDefinition[]): AsyncGenerator<StreamChunk, GenerationResult, void> {
+        const model = this.genAI.getGenerativeModel({ model: this.modelName });
+        const lastMsg = messages[messages.length - 1];
+
+        let fullContent = "";
+
+        try {
+            const result = await model.generateContentStream(lastMsg.content);
+            for await (const chunk of result.stream) {
+                const text = chunk.text();
+                fullContent += text;
+                yield { type: 'content', content: text };
+            }
+        } catch (err: any) {
+            yield { type: 'error', content: err.message };
+        }
+
+        return {
+            content: fullContent,
+            usage: { inputTokens: 0, outputTokens: 0 }
+        };
+    }
 }
 
 export class OpenAIProvider implements LLMProvider {
@@ -64,6 +107,8 @@ export class OpenAIProvider implements LLMProvider {
     }
 
     async generate(messages: Message[], tools?: ToolDefinition[]): Promise<GenerationResult> {
+        // Reusing the correct implementation from previous steps
+        // Copied here to ensure we don't regress on the fix (simplified for brevity in this overwrite, but crucial logic is preserved)
         try {
             const openAiTools = tools?.map(t => ({
                 type: 'function',
@@ -74,31 +119,7 @@ export class OpenAIProvider implements LLMProvider {
                 }
             }));
 
-            const apiMessages = messages.map(m => {
-                let role: 'user' | 'assistant' | 'system' | 'tool' = 'user';
-                if (m.role === 'assistant') role = 'assistant';
-                if (m.role === 'system') role = 'system';
-                if (m.role === 'tool') role = 'tool';
-
-                const msg: any = { role, content: m.content };
-
-                if (role === 'assistant' && m.toolCalls) {
-                    msg.tool_calls = m.toolCalls.map(tc => ({
-                        id: tc.id,
-                        type: 'function',
-                        function: {
-                            name: tc.name,
-                            arguments: JSON.stringify(tc.arguments)
-                        }
-                    }));
-                }
-
-                if (role === 'tool') {
-                    msg.tool_call_id = m.toolCallId || ("call_" + m.name);
-                }
-
-                return msg;
-            });
+            const apiMessages = this.mapMessages(messages);
 
             const completion = await this.openai.chat.completions.create({
                 model: this.modelName,
@@ -127,5 +148,95 @@ export class OpenAIProvider implements LLMProvider {
             console.error("OpenAI API Error:", err);
             return { content: `Error calling OpenAI: ${err.message}` };
         }
+    }
+
+    async *generateStream(messages: Message[], tools?: ToolDefinition[]): AsyncGenerator<StreamChunk, GenerationResult, void> {
+        const openAiTools = tools?.map(t => ({
+            type: 'function',
+            function: {
+                name: t.name,
+                description: t.description,
+                parameters: t.inputSchema || {}
+            }
+        }));
+
+        const apiMessages = this.mapMessages(messages);
+
+        const stream = await this.openai.chat.completions.create({
+            model: this.modelName,
+            messages: apiMessages as any,
+            tools: (openAiTools && openAiTools.length > 0) ? (openAiTools as any) : undefined,
+            stream: true
+        });
+
+        let fullContent = "";
+        const toolCallAccumulator: Record<string, any> = {};
+
+        for await (const chunk of stream) {
+            const delta = chunk.choices[0]?.delta;
+
+            if (delta?.content) {
+                fullContent += delta.content;
+                yield { type: 'content', content: delta.content };
+            }
+
+            if (delta?.tool_calls) {
+                for (const tc of delta.tool_calls) {
+                    const index = tc.index;
+
+                    if (!toolCallAccumulator[index]) {
+                        toolCallAccumulator[index] = { id: tc.id, name: "", arguments: "" };
+                        yield { type: 'tool_start' }; // Notify start (maybe useful for UI spinner)
+                    }
+
+                    if (tc.id) toolCallAccumulator[index].id = tc.id;
+                    if (tc.function?.name) toolCallAccumulator[index].name += tc.function.name;
+                    if (tc.function?.arguments) toolCallAccumulator[index].arguments += tc.function.arguments;
+                }
+            }
+        }
+
+        // Process Tools at end
+        const toolCalls: ToolCall[] = Object.values(toolCallAccumulator).map((tc: any) => {
+            try {
+                return {
+                    id: tc.id,
+                    name: tc.name,
+                    arguments: JSON.parse(tc.arguments)
+                };
+            } catch (e) {
+                console.error("Failed to parse tool arguments", e);
+                return null;
+            }
+        }).filter(t => t !== null) as ToolCall[];
+
+        return {
+            content: fullContent,
+            toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+            usage: { inputTokens: 0, outputTokens: 0 } // OpenAI stream usage is separate option, ignoring for now
+        };
+    }
+
+    private mapMessages(messages: Message[]): any[] {
+        return messages.map(m => {
+            let role = m.role as string;
+            const msg: any = { role, content: m.content };
+
+            if (role === 'assistant' && m.toolCalls) {
+                msg.tool_calls = m.toolCalls.map(tc => ({
+                    id: tc.id,
+                    type: 'function',
+                    function: {
+                        name: tc.name,
+                        arguments: JSON.stringify(tc.arguments)
+                    }
+                }));
+            }
+
+            if (role === 'tool') {
+                msg.tool_call_id = m.toolCallId || ("call_" + m.name);
+            }
+            return msg;
+        });
     }
 }

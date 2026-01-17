@@ -16,6 +16,12 @@ export interface ToolCall {
     arguments: Record<string, any>;
 }
 
+export interface StreamChunk {
+    type: 'content' | 'tool_start' | 'tool_delta' | 'tool_end' | 'done' | 'error';
+    content?: string;
+    toolCall?: Partial<ToolCall>;
+}
+
 export interface ToolDefinition {
     name: string;
     description: string;
