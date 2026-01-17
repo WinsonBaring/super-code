@@ -1,5 +1,9 @@
 import { useState, useEffect } from 'react';
 import './SettingsModal.css';
+import Editor from 'react-simple-code-editor';
+import { highlight, languages } from 'prismjs';
+import 'prismjs/components/prism-json';
+import 'prismjs/themes/prism-tomorrow.css'; // Dark theme
 
 interface SettingsModalProps {
     isOpen: boolean;
@@ -41,113 +45,82 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         }
     };
 
+    const handleBackdropClick = (e: React.MouseEvent) => {
+        if (e.target === e.currentTarget) {
+            onClose();
+        }
+    };
+
     if (!isOpen) return null;
 
     return (
-        <div className="modal-overlay">
+        <div className="modal-overlay" onClick={handleBackdropClick}>
             <div className="settings-window">
-                <aside className="settings-sidebar">
-                    <h2>Settings</h2>
-                    <nav>
+                <header className="settings-header">
+                    <div className="tabs">
                         <button
-                            className={activeCategory === 'mcp' ? 'active' : ''}
+                            className={`tab-btn ${activeCategory === 'mcp' ? 'active' : ''}`}
                             onClick={() => setActiveCategory('mcp')}
                         >
-                            MCP Servers
+                            Configuration
                         </button>
                         <button
-                            className={activeCategory === 'about' ? 'active' : ''}
+                            className={`tab-btn ${activeCategory === 'about' ? 'active' : ''}`}
                             onClick={() => setActiveCategory('about')}
                         >
                             About
                         </button>
-                    </nav>
-                </aside>
-
-                <main className="settings-content">
-                    <header className="settings-header">
-                        <h3>{activeCategory === 'mcp' ? 'MCP Configuration' : 'About'}</h3>
-                        <button className="close-btn" onClick={onClose}>×</button>
-                    </header>
-
-                    <div className="settings-body">
-                        {isLoading && <div className="loading">Loading configuration...</div>}
-                        {error && <div className="message error">{error}</div>}
-                        {successMsg && <div className="message success">{successMsg}</div>}
-
-                        {activeCategory === 'mcp' && config && (
-                            <div className="mcp-editor">
-                                <div className="servers-grid">
-                                    {config.mcpServers ? (
-                                        Object.entries(config.mcpServers).map(([name, server]: [string, any]) => (
-                                            <div key={name} className="server-card">
-                                                <div className="card-header">
-                                                    <h4>{name}</h4>
-                                                    <span className="badge">Enabled</span>
-                                                </div>
-                                                <div className="field-group">
-                                                    <label>Command</label>
-                                                    <input
-                                                        type="text"
-                                                        value={server.command}
-                                                        onChange={e => {
-                                                            const newConfig = { ...config };
-                                                            newConfig.mcpServers[name].command = e.target.value;
-                                                            setConfig(newConfig);
-                                                        }}
-                                                    />
-                                                </div>
-                                                <div className="field-group">
-                                                    <label>Arguments (JSON)</label>
-                                                    <input
-                                                        type="text"
-                                                        value={JSON.stringify(server.args)}
-                                                        onChange={e => {
-                                                            try {
-                                                                const newConfig = { ...config };
-                                                                newConfig.mcpServers[name].args = JSON.parse(e.target.value);
-                                                                setConfig(newConfig);
-                                                            } catch (e) { /* ignore */ }
-                                                        }}
-                                                    />
-                                                </div>
-                                            </div>
-                                        ))
-                                    ) : <p className="empty-state">No MCP servers configured.</p>}
-                                </div>
-
-                                <div className="raw-config-section">
-                                    <h4>Advanced Configuration (YAML/JSON)</h4>
-                                    <textarea
-                                        className="raw-editor"
-                                        value={JSON.stringify(config, null, 2)}
-                                        onChange={(e) => {
-                                            try { setConfig(JSON.parse(e.target.value)); setError(null); }
-                                            catch (err) {/* ignore */ }
-                                        }}
-                                    />
-                                </div>
-                            </div>
-                        )}
-
-                        {activeCategory === 'about' && (
-                            <div className="about-section">
-                                <p><strong>Super Code Agent Desktop</strong></p>
-                                <p>Version 1.0.0</p>
-                                <p>Powered by Electron, React, and @super-code/cli.</p>
-                            </div>
-                        )}
                     </div>
+                    <button className="close-btn" onClick={onClose}>×</button>
+                </header>
 
-                    <footer className="settings-footer">
-                        {activeCategory === 'mcp' ? (
-                            <button className="primary-btn" onClick={handleSave} disabled={isLoading}>
-                                Save Changes
-                            </button>
-                        ) : <div />}
-                        <button className="secondary-btn" onClick={onClose}>Close</button>
-                    </footer>
-                </main>
+                <div className="settings-body">
+                    {isLoading && <div className="loading">Loading...</div>}
+                    {error && <div className="message error">{error}</div>}
+                    {successMsg && <div className="message success">{successMsg}</div>}
+
+                    {activeCategory === 'mcp' && config && (
+                        <div className="editor-wrapper">
+                            <p className="editor-hint">
+                                Edit <code>agents.yaml</code>
+                            </p>
+                            <div className="editor-container">
+                                <Editor
+                                    value={JSON.stringify(config, null, 2)}
+                                    onValueChange={code => {
+                                        try { setConfig(JSON.parse(code)); setError(null); }
+                                        catch (err) { /* strict validation on save */ }
+                                    }}
+                                    highlight={code => highlight(code, languages.json, 'json')}
+                                    padding={20}
+                                    className="json-editor"
+                                    style={{
+                                        fontFamily: '"Fira Code", "Fira Mono", monospace',
+                                        fontSize: 14,
+                                        backgroundColor: 'var(--bg-input)',
+                                        minHeight: '400px'
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    )}
+
+                    {activeCategory === 'about' && (
+                        <div className="about-section">
+                            <h3>Super Code Agent</h3>
+                            <p>Version 1.0.0</p>
+                            <p className="dim">Powered by Electron & React</p>
+                        </div>
+                    )}
+                </div>
+
+                <footer className="settings-footer">
+                    {activeCategory === 'mcp' && (
+                        <button className="primary-btn" onClick={handleSave} disabled={isLoading}>
+                            Save Changes
+                        </button>
+                    )}
+                </footer>
             </div>
         </div>
     );

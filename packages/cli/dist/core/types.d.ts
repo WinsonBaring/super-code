@@ -1,11 +1,14 @@
 import { z } from 'zod';
 export type Role = 'user' | 'assistant' | 'system' | 'tool';
 export interface Message {
+    id: string;
+    parentId?: string | null;
     role: Role;
     content: string;
     name?: string;
     toolCalls?: ToolCall[];
     toolCallId?: string;
+    timestamp?: number;
 }
 export interface ToolCall {
     id: string;
@@ -33,4 +36,35 @@ export interface AgentConfig {
 export interface AgentContext {
     messages: Message[];
     variables: Record<string, any>;
+}
+export interface Stage {
+    id: string;
+    label: string;
+    color?: string;
+    order: number;
+}
+export interface ContextItem {
+    id: string;
+    name: string;
+    content: string;
+    createdAt: number;
+    updatedAt: number;
+}
+export interface SessionMetadata {
+    id: string;
+    title: string;
+    stage: string;
+    contextIds: string[];
+    createdAt: number;
+    updatedAt: number;
+    previewMessage?: string;
+    parentSessionId?: string;
+    forkedFromMessageId?: string;
+}
+export interface Session extends SessionMetadata {
+    messages: Message[];
+}
+export interface StorageData {
+    stages: Stage[];
+    contexts: Record<string, ContextItem>;
 }

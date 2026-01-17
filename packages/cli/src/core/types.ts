@@ -3,11 +3,14 @@ import { z } from 'zod';
 export type Role = 'user' | 'assistant' | 'system' | 'tool';
 
 export interface Message {
+    id: string; // Unique UUID
+    parentId?: string | null; // ID of the parent message (null for root)
     role: Role;
     content: string;
     name?: string; // For tool responses
     toolCalls?: ToolCall[];
     toolCallId?: string;
+    timestamp?: number;
 }
 
 export interface ToolCall {
@@ -40,4 +43,43 @@ export interface AgentConfig {
 export interface AgentContext {
     messages: Message[];
     variables: Record<string, any>;
+}
+
+// --- Kanban & Persistence Types ---
+
+export interface Stage {
+    id: string;
+    label: string;
+    color?: string; // hex code
+    order: number;
+}
+
+export interface ContextItem {
+    id: string;
+    name: string;
+    content: string; // Markdown content
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface SessionMetadata {
+    id: string;
+    title: string;
+    stage: string; // Stage ID
+    contextIds: string[]; // IDs of linked ContextItems
+    createdAt: number;
+    updatedAt: number;
+    previewMessage?: string;
+    parentSessionId?: string; // ID of the session this was forked from
+    forkedFromMessageId?: string; // ID of the message where fork happened
+}
+
+export interface Session extends SessionMetadata {
+    messages: Message[];
+}
+
+export interface StorageData {
+    stages: Stage[];
+    contexts: Record<string, ContextItem>;
+    // Sessions are stored separately, but metadata might be cacheable
 }

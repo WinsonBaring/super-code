@@ -1,3 +1,5 @@
+@import './markdown.css';
+
 /* Main App Grid */
 .app-layout {
     display: flex;
@@ -53,12 +55,16 @@
 }
 
 .message {
-    max-width: 80%;
-    padding: var(--space-md);
+    max-width: 85%;
+    /* Slightly wider */
+    padding: 0;
+    /* Remove padding from container, handle in inner div if needed */
     border-radius: var(--radius-lg);
     line-height: 1.6;
     font-size: 0.95rem;
     position: relative;
+    border: none;
+    background: transparent;
 }
 
 .message.user {
@@ -66,12 +72,23 @@
     background-color: var(--accent-primary);
     color: white;
     border-bottom-right-radius: 2px;
+    padding: var(--space-md);
 }
 
 .message.agent {
     align-self: flex-start;
-    background-color: var(--bg-card);
+    background-color: transparent;
+    /* Agent msg has markdown-body which handles own background if needed, or keep unified */
     color: var(--text-primary);
+    width: 100%;
+    /* Agent takes full width of container */
+    max-width: 95%;
+}
+
+.message.agent .markdown-body {
+    background-color: var(--bg-card);
+    padding: var(--space-md);
+    border-radius: var(--radius-lg);
     border-bottom-left-radius: 2px;
     border: 1px solid var(--border-subtle);
 }
@@ -142,4 +159,16 @@
     background: var(--bg-hover);
     color: var(--text-secondary);
     cursor: not-allowed;
+}
+
+/* Board View */
+.board-view {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.board-view .kanban-container {
+    flex: 1;
+    overflow: hidden;
 }

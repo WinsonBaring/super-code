@@ -72,6 +72,23 @@ ipcMain.handle('send-user-message', async (event, text) => {
         return `Error: ${error.message}`;
     }
 });
+ipcMain.on('send-user-message-stream', async (event, text) => {
+    console.log("Main process received stream request:", text);
+    try {
+        const agent = await getOrchestrator();
+        const stream = agent.handleInputStream(text);
+        for await (const chunk of stream) {
+            // Send chunk to renderer
+            event.sender.send('chat-reply-chunk', chunk);
+        }
+        // Send done signal
+        event.sender.send('chat-reply-done');
+    }
+    catch (error) {
+        console.error("Agent Stream Error:", error);
+        event.sender.send('chat-reply-error', error.message);
+    }
+});
 const AGENTS_CONFIG_PATH = path.resolve(__dirname, '../../cli/agents.yaml');
 ipcMain.handle('get-mcp-config', async () => {
     try {

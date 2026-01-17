@@ -7,7 +7,10 @@ export declare class BaseAgent {
     protected messages: Message[];
     protected toolExecutor?: ToolExecutor;
     constructor(config: AgentConfig, llm: LLMProvider, toolExecutor?: ToolExecutor);
+    private getLastMessageId;
     run(userInput: string, tools?: ToolDefinition[]): Promise<string>;
-    private continueConversation;
+    runStream(userInput: string, tools?: ToolDefinition[]): AsyncGenerator<string, string, void>;
+    private processStreamLoop;
     getHistory(): Message[];
+    setHistory(messages: Message[]): void;
 }

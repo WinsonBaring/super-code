@@ -1,13 +1,20 @@
 import { BaseAgent } from './agent.js';
 import { MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
+import { StorageService } from './storage.js';
 import { ConfigLoader } from '../config/loader.js';
 import { McpClientManager } from '../mcp/client.js';
+import { ContextEngine } from './context-engine.js';
+import { randomUUID } from 'node:crypto';
 export class Orchestrator {
     defaultAgent;
     llmProvider;
     mcpManager;
     agents = new Map();
+    storage;
+    contextEngine;
+    currentSessionId = null;
     constructor(configPath) {
+        // ... (Provider selection logic remains the same, assuming it's above this replacement range if I targeted correctly, 
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;
         const openaiKey = process.env.OPENAI_API_KEY;
@@ -26,6 +33,11 @@ export class Orchestrator {
         // Load config
         const configLoader = new ConfigLoader(configPath);
         const appConfig = configLoader.load();
+        // Initialize Storage
+        this.storage = new StorageService();
+        // Fire and forget initialization
+        this.storage.initialize().catch(err => console.error("[Orchestrator] Failed to init storage", err));
+        this.contextEngine = new ContextEngine(this.storage, this.llmProvider);
         this.mcpManager = new McpClientManager();
         // Initialize MCP Servers (Fire and forget connection for now)
         if (appConfig.mcpServers) {
@@ -51,8 +63,151 @@ export class Orchestrator {
         this.defaultAgent = firstAgent;
     }
     async handleInput(input) {
+        // Ensure session
+        if (!this.currentSessionId) {
+            await this.createSession("New Session");
+        }
+        // Save User Message
+        await this.saveCurrentSession(); // Save pre-run state just in case, though agent handles internal state
+        // Actually, we should push to history? 
+        // BaseAgent.run pushes user input. We just need to save AFTER run.
         // TODO: Dynamically fetch tools from MCP manager and pass to agent
         const tools = await this.mcpManager.listTools();
-        return this.defaultAgent.run(input, tools);
+        const response = await this.defaultAgent.run(input, tools);
+        // Save Session State
+        await this.saveCurrentSession();
+        return response;
+    }
+    async *handleInputStream(input) {
+        if (!this.currentSessionId) {
+            await this.createSession("New Session");
+        }
+        const tools = await this.mcpManager.listTools();
+        // Agent updates its own history during runStream
+        yield* this.defaultAgent.runStream(input, tools);
+        // Save Session State after turn completion
+        await this.saveCurrentSession();
+        return "";
+    }
+    // --- Session Management ---
+    async createSession(title = "New Session") {
+        const id = randomUUID();
+        const stage = (await this.storage.getStages())[0]?.id || 'planning';
+        const session = {
+            id,
+            title,
+            stage,
+            contextIds: [],
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            messages: []
+        };
+        await this.storage.saveSession(session);
+        this.currentSessionId = id;
+        this.defaultAgent.setHistory([]);
+        return id;
+    }
+    async loadSession(sessionId) {
+        const session = await this.storage.getSession(sessionId);
+        if (!session)
+            throw new Error(`Session ${sessionId} not found`);
+        this.currentSessionId = sessionId;
+        this.defaultAgent.setHistory(session.messages);
+        return session.messages;
+    }
+    async listSessions() {
+        return this.storage.listSessions();
+    }
+    async getStages() {
+        return this.storage.getStages();
+    }
+    async updateSessionStage(sessionId, stageId) {
+        const session = await this.storage.getSession(sessionId);
+        if (!session)
+            throw new Error("Session not found");
+        session.stage = stageId;
+        session.updatedAt = Date.now();
+        await this.storage.saveSession(session);
+    }
+    async saveCurrentSession() {
+        if (!this.currentSessionId)
+            return;
+        const history = this.defaultAgent.getHistory();
+        const session = await this.storage.getSession(this.currentSessionId);
+        if (session) {
+            session.messages = history;
+            session.updatedAt = Date.now();
+            await this.storage.saveSession(session);
+        }
+    }
+    // --- Time Travel ---
+    async forkSession(sessionId, messageId) {
+        const sourceSession = await this.storage.getSession(sessionId);
+        if (!sourceSession)
+            throw new Error("Session not found");
+        const cutOffIndex = sourceSession.messages.findIndex(m => m.id === messageId);
+        if (cutOffIndex === -1)
+            throw new Error("Message not found in session");
+        const newHistory = sourceSession.messages.slice(0, cutOffIndex + 1);
+        const newId = randomUUID();
+        const newSession = {
+            ...sourceSession,
+            id: newId,
+            title: `${sourceSession.title} (Fork)`,
+            messages: newHistory,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            parentSessionId: sessionId,
+            forkedFromMessageId: messageId
+        };
+        await this.storage.saveSession(newSession);
+        return newId;
+    }
+    async truncateSession(sessionId, messageId) {
+        const session = await this.storage.getSession(sessionId);
+        if (!session)
+            throw new Error("Session not found");
+        const cutOffIndex = session.messages.findIndex(m => m.id === messageId);
+        if (cutOffIndex === -1)
+            throw new Error("Message not found in session");
+        // Keep messages up to and including the target message
+        session.messages = session.messages.slice(0, cutOffIndex + 1);
+        session.updatedAt = Date.now();
+        await this.storage.saveSession(session);
+        // If this is the active session, update the agent's memory immediately
+        if (this.currentSessionId === sessionId) {
+            this.defaultAgent.setHistory(session.messages);
+        }
+    }
+    // --- Context Management ---
+    async getContexts() {
+        return this.contextEngine.getContexts();
+    }
+    async createContext(name, content) {
+        return this.contextEngine.createContext(name, content);
+    }
+    async updateContext(id, content) {
+        return this.contextEngine.updateContext(id, content);
+    }
+    async deleteContext(id) {
+        return this.contextEngine.deleteContext(id);
+    }
+    async addContextToSession(sessionId, contextId) {
+        const session = await this.storage.getSession(sessionId);
+        if (!session)
+            throw new Error("Session not found");
+        if (!session.contextIds.includes(contextId)) {
+            session.contextIds.push(contextId);
+            session.updatedAt = Date.now();
+            await this.storage.saveSession(session);
+        }
+    }
+    async removeContextFromSession(sessionId, contextId) {
+        const session = await this.storage.getSession(sessionId);
+        if (!session)
+            throw new Error("Session not found");
+        session.contextIds = session.contextIds.filter(id => id !== contextId);
+        session.updatedAt = Date.now();
+        await this.storage.saveSession(session);
     }
 }
