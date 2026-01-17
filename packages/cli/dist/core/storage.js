@@ -70,6 +70,11 @@ export class StorageService {
         await fs.writeFile(path.join(this.baseDir, 'contexts.json'), JSON.stringify(contexts, null, 2));
     }
     // --- Sessions ---
+    /**
+     * Lists session metadata (excluding full message history) for efficiency.
+     * Includes a short preview of the last message.
+     * @returns Array of session metadata sorted by most recently updated.
+     */
     async listSessions() {
         await this.ensureInitialized();
         const sessionsDir = path.join(this.baseDir, 'sessions');
@@ -120,6 +125,11 @@ export class StorageService {
         await this.ensureInitialized();
         await fs.writeFile(path.join(this.baseDir, 'sessions', `${session.id}.json`), JSON.stringify(session, null, 2));
     }
+    /**
+     * Deletes the session file associated with the given ID.
+     * Silently ignores if the file does not exist (ENOENT).
+     * @param id - The ID of the session to delete.
+     */
     async deleteSession(id) {
         await this.ensureInitialized();
         const file = path.join(this.baseDir, 'sessions', `${id}.json`);

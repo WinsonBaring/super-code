@@ -8,8 +8,8 @@ export declare class BaseAgent {
     protected toolExecutor?: ToolExecutor;
     constructor(config: AgentConfig, llm: LLMProvider, toolExecutor?: ToolExecutor);
     private getLastMessageId;
-    run(userInput: string, tools?: ToolDefinition[]): Promise<string>;
-    runStream(userInput: string, tools?: ToolDefinition[]): AsyncGenerator<string, string, void>;
+    run(userInput: string, tools?: ToolDefinition[], attachments?: import('./types.js').Attachment[]): Promise<string>;
+    runStream(userInput: string, tools?: ToolDefinition[], attachments?: import('./types.js').Attachment[]): AsyncGenerator<string, string, void>;
     private processStreamLoop;
     getHistory(): Message[];
     setHistory(messages: Message[]): void;

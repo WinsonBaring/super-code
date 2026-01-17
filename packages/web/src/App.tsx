@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send } from 'lucide-react';
+import { Send, Paperclip, X } from 'lucide-react';
 import './App.css';
 import { Sidebar } from './components/Sidebar';
 import { SettingsModal } from './components/SettingsModal';
@@ -7,20 +7,26 @@ import { ChatMessage } from './components/ChatMessage';
 import { KanbanBoard } from './components/KanbanBoard';
 import { ContextPanel } from './components/ContextPanel';
 import { TimelineView } from './components/TimelineView';
+import { SessionPreview } from './components/SessionPreview';
 
 interface Message {
   id?: string;
   role: string;
   content: string;
+  attachments?: { type: 'image' | 'text' | 'file'; content: string; mimeType: string; filename?: string }[];
 }
 
 function App() {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [attachments, setAttachments] = useState<{ type: 'image' | 'text' | 'file'; content: string; mimeType: string; filename?: string }[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'chat' | 'settings' | 'board' | 'context' | 'timeline'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'settings' | 'board' | 'context' | 'timeline' | 'preview'>('chat');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [previewSessionId, setPreviewSessionId] = useState<string | null>(null);
+  const [previewMessages, setPreviewMessages] = useState<Message[]>([]);
 
   // Auto-scroll to bottom of chat
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -43,13 +49,50 @@ function App() {
     try {
       setIsLoading(true);
       const history = await window.electronAPI.loadSession(sessionId);
-      setMessages(history);
-      setCurrentSessionId(sessionId);
-      setActiveTab('chat');
+      setPreviewMessages(history);
+      setPreviewSessionId(sessionId);
+      setActiveTab('preview');
     } catch (err) {
       console.error("Failed to load session", err);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  /**
+   * Resumes a session from the preview state.
+   * Loads messages into the main chat view and sets the active session ID.
+   */
+  const handleSessionContinue = () => {
+    if (previewSessionId) {
+      setMessages(previewMessages);
+      setCurrentSessionId(previewSessionId);
+      setActiveTab('chat');
+    }
+  };
+
+  /**
+   * Deletes a session after user confirmation.
+   * Handles UI cleanup: returns to board if deleting preview, or resets chat if deleting active session.
+   */
+  const handleSessionDelete = async (sessionId: string) => {
+    if (!window.electronAPI) return;
+    if (confirm('Are you sure you want to delete this session?')) {
+      try {
+        await window.electronAPI.deleteSession(sessionId);
+        // If deleting current preview, go back to board
+        if (sessionId === previewSessionId) {
+          setActiveTab('board');
+          setPreviewSessionId(null);
+        }
+        // If deleting active session, reset chat
+        if (sessionId === currentSessionId) {
+          setCurrentSessionId(null);
+          setMessages([]);
+        }
+      } catch (err) {
+        console.error("Failed to delete session", err);
+      }
     }
   };
 
@@ -88,11 +131,12 @@ function App() {
   };
 
   const sendMessage = async () => {
-    if (!input.trim()) return;
+    if (!input.trim() && attachments.length === 0) return;
 
-    const userMsg = { role: 'user', content: input };
+    const userMsg: Message = { role: 'user', content: input, attachments: [...attachments] };
     setMessages(prev => [...prev, userMsg]);
     setInput('');
+    setAttachments([]);
     setIsLoading(true);
 
     try {
@@ -102,7 +146,8 @@ function App() {
 
         window.electronAPI.sendMessageStream(
           userMsg.content,
-          (chunk) => {
+          userMsg.attachments || [],
+          (chunk: string) => {
             setMessages(prev => {
               const newMessages = [...prev];
               // Shallow copy the last message to avoid mutation
@@ -119,7 +164,7 @@ function App() {
           () => {
             setIsLoading(false);
           },
-          (err) => {
+          (err: string) => {
             console.error("Stream error:", err);
             setMessages(prev => [...prev, { role: 'system', content: `Error: ${err}` }]);
             setIsLoading(false);
@@ -127,7 +172,7 @@ function App() {
         );
       } else if (window.electronAPI) {
         // Fallback to non-streaming if stream not available (shouldn't happen with new build)
-        const response = await window.electronAPI.sendMessage(userMsg.content);
+        const response = await window.electronAPI.sendMessage(userMsg.content, userMsg.attachments || []);
         setMessages(prev => [...prev, { role: 'agent', content: response }]);
         setIsLoading(false);
       } else {
@@ -159,9 +204,36 @@ function App() {
     }
   };
 
+  // Handles file selection from the system file picker
+  // Converts images to Base64 data URLs and text files to raw text strings
+  // Updates the `attachments` state to be included in the next message
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      const file = e.target.files[0];
+      const isImage = file.type.startsWith('image/');
+      const reader = new FileReader();
+
+      reader.onload = (event) => {
+        const result = event.target?.result as string;
+        setAttachments(prev => [...prev, {
+          type: isImage ? 'image' : 'text', // treating non-images as text for now
+          content: isImage ? result.split(',')[1] : result,
+          mimeType: file.type,
+          filename: file.name
+        }]);
+      };
+
+      if (isImage) {
+        reader.readAsDataURL(file);
+      } else {
+        reader.readAsText(file);
+      }
+    }
+  };
+
   return (
     <div className="app-layout">
-      <Sidebar activeTab={activeTab} onTabChange={handleTabChange} />
+      <Sidebar activeTab={activeTab === 'preview' ? 'board' : activeTab} onTabChange={(tab) => handleTabChange(tab as any)} />
 
       <main className="main-content">
         {activeTab === 'chat' ? (
@@ -182,6 +254,7 @@ function App() {
                   id={m.id}
                   role={m.role}
                   content={m.content}
+                  attachments={m.attachments}
                   onFork={handleFork}
                   onRewind={handleRewind}
                 />
@@ -191,7 +264,26 @@ function App() {
             </div>
 
             <div className="input-container">
+              {attachments.length > 0 && (
+                <div className="attachments-preview">
+                  {attachments.map((att, i) => (
+                    <div key={i} className="attachment-chip">
+                      <span>{att.filename || 'Attachment'}</span>
+                      <button onClick={() => setAttachments(prev => prev.filter((_, idx) => idx !== i))}><X size={12} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="input-wrapper">
+                <button className="attach-btn" onClick={() => fileInputRef.current?.click()}>
+                  <Paperclip size={18} />
+                </button>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  style={{ display: 'none' }}
+                  onChange={handleFileSelect}
+                />
                 <textarea
                   className="chat-input"
                   value={input}
@@ -205,7 +297,7 @@ function App() {
                   placeholder="Type a message..."
                   rows={1}
                 />
-                <button className="send-btn" onClick={sendMessage} disabled={isLoading || !input.trim()}>
+                <button className="send-btn" onClick={sendMessage} disabled={isLoading || (!input.trim() && attachments.length === 0)}>
                   <Send size={18} />
                 </button>
               </div>
@@ -217,13 +309,22 @@ function App() {
               <h1>Project Board</h1>
             </header>
             <div style={{ flex: 1, overflow: 'hidden' }}>
-              <KanbanBoard onSessionSelect={handleSessionSelect} />
+              <KanbanBoard onSessionSelect={handleSessionSelect} onSessionDelete={handleSessionDelete} />
             </div>
           </div>
         ) : activeTab === 'context' ? (
           <ContextPanel />
         ) : (
           <TimelineView onSessionSelect={handleSessionSelect} />
+        )}
+        {activeTab === 'preview' && previewSessionId && (
+          <SessionPreview
+            sessionId={previewSessionId}
+            messages={previewMessages}
+            onBack={() => setActiveTab('board')}
+            onContinue={handleSessionContinue}
+            onDelete={() => handleSessionDelete(previewSessionId)}
+          />
         )}
       </main>
 

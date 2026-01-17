@@ -12,11 +12,32 @@ interface ChatMessageProps {
     content: string;
     onFork?: (id: string) => void;
     onRewind?: (id: string) => void;
+    attachments?: { type: 'image' | 'text' | 'file'; content: string; mimeType: string; filename?: string }[];
 }
 
-export const ChatMessage: React.FC<ChatMessageProps> = ({ id, role, content, onFork, onRewind }) => {
+export const ChatMessage: React.FC<ChatMessageProps> = ({ id, role, content, onFork, onRewind, attachments }) => {
     return (
         <div className={`message ${role}`}>
+            {attachments && attachments.length > 0 && (
+                <div className="message-attachments">
+                    {attachments.map((att, index) => (
+                        <div key={index} className="attachment-item">
+                            {att.type === 'image' ? (
+                                <img
+                                    src={`data:${att.mimeType};base64,${att.content}`}
+                                    alt="User uploaded"
+                                    style={{ maxWidth: '100%', maxHeight: '300px', borderRadius: '8px' }}
+                                />
+                            ) : (
+                                <div className="file-attachment">
+                                    <span className="file-icon">📄</span>
+                                    <span className="file-name">{att.filename || 'File'}</span>
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
             {role === 'agent' ? (
                 <div className="markdown-body">
                     <ReactMarkdown

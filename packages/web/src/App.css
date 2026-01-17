@@ -120,6 +120,59 @@
     padding: var(--space-lg);
     border-top: 1px solid var(--border-subtle);
     background: var(--bg-app);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.attachments-preview {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 0 4px;
+}
+
+.attachment-chip {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 4px 8px;
+    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-primary);
+}
+
+.attachment-chip button {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--text-secondary);
+    padding: 0;
+    display: flex;
+    align-items: center;
+}
+
+.attachment-chip button:hover {
+    color: var(--accent-destroy);
+}
+
+.attach-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    padding: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+    /* Align with input text bottom */
+}
+
+.attach-btn:hover {
+    color: var(--text-primary);
 }
 
 .input-wrapper {

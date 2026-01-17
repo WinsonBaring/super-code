@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import './KanbanBoard.css';
+import { Trash2 } from 'lucide-react';
 
 interface Stage {
     id: string;
@@ -16,10 +17,13 @@ interface Session {
 }
 
 interface KanbanBoardProps {
+    /** Callback when a session card is clicked (usually triggers preview) */
     onSessionSelect: (sessionId: string) => void;
+    /** Callback when the delete button on a session card is clicked */
+    onSessionDelete: (sessionId: string) => void;
 }
 
-export function KanbanBoard({ onSessionSelect }: KanbanBoardProps) {
+export function KanbanBoard({ onSessionSelect, onSessionDelete }: KanbanBoardProps) {
     const [stages, setStages] = useState<Stage[]>([]);
     const [sessions, setSessions] = useState<Session[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -106,6 +110,16 @@ export function KanbanBoard({ onSessionSelect }: KanbanBoardProps) {
                                     )}
                                     <div className="card-footer">
                                         <span>{new Date(session.updatedAt).toLocaleDateString()}</span>
+                                        <button
+                                            className="card-delete-btn"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                onSessionDelete(session.id);
+                                            }}
+                                            title="Delete Session"
+                                        >
+                                            <Trash2 size={14} />
+                                        </button>
                                     </div>
                                 </div>
                             ))}

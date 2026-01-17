@@ -29,11 +29,11 @@ export class BaseAgent {
         return this.messages.length > 0 ? this.messages[this.messages.length - 1].id : null;
     }
 
-    public async run(userInput: string, tools: ToolDefinition[] = []): Promise<string> {
+    public async run(userInput: string, tools: ToolDefinition[] = [], attachments: import('./types.js').Attachment[] = []): Promise<string> {
         let fullResponse = "";
         process.stdout.write(chalk.green('Agent: '));
 
-        const stream = this.runStream(userInput, tools);
+        const stream = this.runStream(userInput, tools, attachments);
 
         for await (const chunk of stream) {
             process.stdout.write(chunk);
@@ -49,12 +49,13 @@ export class BaseAgent {
         return lastMsg.role === 'assistant' ? lastMsg.content : fullResponse;
     }
 
-    public async *runStream(userInput: string, tools: ToolDefinition[] = []): AsyncGenerator<string, string, void> {
+    public async *runStream(userInput: string, tools: ToolDefinition[] = [], attachments: import('./types.js').Attachment[] = []): AsyncGenerator<string, string, void> {
         this.messages.push({
             id: randomUUID(),
             parentId: this.getLastMessageId(),
             role: 'user',
             content: userInput,
+            attachments: attachments,
             timestamp: Date.now()
         });
         // Use yield* to delegate to the loop

@@ -11,6 +11,14 @@ export interface Message {
     toolCalls?: ToolCall[];
     toolCallId?: string;
     timestamp?: number;
+    attachments?: Attachment[];
+}
+
+export interface Attachment {
+    type: 'image' | 'text' | 'file';
+    content: string; // Base64 for images, text content for text/code files
+    mimeType: string;
+    filename?: string;
 }
 
 export interface ToolCall {

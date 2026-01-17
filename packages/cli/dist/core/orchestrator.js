@@ -62,7 +62,7 @@ export class Orchestrator {
         }
         this.defaultAgent = firstAgent;
     }
-    async handleInput(input) {
+    async handleInput(input, attachments = []) {
         // Ensure session
         if (!this.currentSessionId) {
             await this.createSession("New Session");
@@ -73,23 +73,29 @@ export class Orchestrator {
         // BaseAgent.run pushes user input. We just need to save AFTER run.
         // TODO: Dynamically fetch tools from MCP manager and pass to agent
         const tools = await this.mcpManager.listTools();
-        const response = await this.defaultAgent.run(input, tools);
+        const response = await this.defaultAgent.run(input, tools, attachments);
         // Save Session State
         await this.saveCurrentSession();
         return response;
     }
-    async *handleInputStream(input) {
+    async *handleInputStream(input, attachments = []) {
         if (!this.currentSessionId) {
             await this.createSession("New Session");
         }
         const tools = await this.mcpManager.listTools();
         // Agent updates its own history during runStream
-        yield* this.defaultAgent.runStream(input, tools);
+        yield* this.defaultAgent.runStream(input, tools, attachments);
         // Save Session State after turn completion
         await this.saveCurrentSession();
         return "";
     }
     // --- Session Management ---
+    /**
+     * Creates a new session with the given title.
+     * Initializes it with the default stage (usually 'planning').
+     * @param title - The display title for the session.
+     * @returns The newly created session ID.
+     */
     async createSession(title = "New Session") {
         const id = randomUUID();
         const stage = (await this.storage.getStages())[0]?.id || 'planning';
@@ -115,6 +121,10 @@ export class Orchestrator {
         this.defaultAgent.setHistory(session.messages);
         return session.messages;
     }
+    /**
+     * Lists all available sessions with metadata.
+     * Useful for displaying the session history or conducting a review.
+     */
     async listSessions() {
         return this.storage.listSessions();
     }
@@ -128,6 +138,18 @@ export class Orchestrator {
         session.stage = stageId;
         session.updatedAt = Date.now();
         await this.storage.saveSession(session);
+    }
+    /**
+     * Deletes a session permanently from storage.
+     * If the deleted session is the current one, it resets the active session state.
+     * @param sessionId - The ID of the session to delete.
+     */
+    async deleteSession(sessionId) {
+        await this.storage.deleteSession(sessionId);
+        if (this.currentSessionId === sessionId) {
+            this.currentSessionId = null;
+            this.defaultAgent.setHistory([]);
+        }
     }
     async saveCurrentSession() {
         if (!this.currentSessionId)

@@ -21,10 +21,10 @@ export class BaseAgent {
     getLastMessageId() {
         return this.messages.length > 0 ? this.messages[this.messages.length - 1].id : null;
     }
-    async run(userInput, tools = []) {
+    async run(userInput, tools = [], attachments = []) {
         let fullResponse = "";
         process.stdout.write(chalk.green('Agent: '));
-        const stream = this.runStream(userInput, tools);
+        const stream = this.runStream(userInput, tools, attachments);
         for await (const chunk of stream) {
             process.stdout.write(chunk);
             fullResponse += chunk; // Note: this accumulates user-visible content, not exact internal state
@@ -37,12 +37,13 @@ export class BaseAgent {
         const lastMsg = this.messages[this.messages.length - 1];
         return lastMsg.role === 'assistant' ? lastMsg.content : fullResponse;
     }
-    async *runStream(userInput, tools = []) {
+    async *runStream(userInput, tools = [], attachments = []) {
         this.messages.push({
             id: randomUUID(),
             parentId: this.getLastMessageId(),
             role: 'user',
             content: userInput,
+            attachments: attachments,
             timestamp: Date.now()
         });
         // Use yield* to delegate to the loop

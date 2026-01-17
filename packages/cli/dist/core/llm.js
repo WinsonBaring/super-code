@@ -32,8 +32,24 @@ export class GoogleGenAIProvider {
     async generate(messages, tools) {
         const model = this.genAI.getGenerativeModel({ model: this.modelName });
         const lastMsg = messages[messages.length - 1];
+        const parts = [{ text: lastMsg.content }];
+        if (lastMsg.attachments) {
+            for (const att of lastMsg.attachments) {
+                if (att.type === 'image') {
+                    parts.push({
+                        inlineData: {
+                            data: att.content,
+                            mimeType: att.mimeType
+                        }
+                    });
+                }
+                else if (att.type === 'text' || att.type === 'file') {
+                    parts.push({ text: `\n[Attachment: ${att.filename || 'file'}]\n${att.content}` });
+                }
+            }
+        }
         try {
-            const result = await model.generateContent(lastMsg.content);
+            const result = await model.generateContent(parts);
             return {
                 content: result.response.text(),
                 usage: { inputTokens: 0, outputTokens: 0 }
@@ -46,9 +62,25 @@ export class GoogleGenAIProvider {
     async *generateStream(messages, tools) {
         const model = this.genAI.getGenerativeModel({ model: this.modelName });
         const lastMsg = messages[messages.length - 1];
+        const parts = [{ text: lastMsg.content }];
+        if (lastMsg.attachments) {
+            for (const att of lastMsg.attachments) {
+                if (att.type === 'image') {
+                    parts.push({
+                        inlineData: {
+                            data: att.content,
+                            mimeType: att.mimeType
+                        }
+                    });
+                }
+                else if (att.type === 'text' || att.type === 'file') {
+                    parts.push({ text: `\n[Attachment: ${att.filename || 'file'}]\n${att.content}` });
+                }
+            }
+        }
         let fullContent = "";
         try {
-            const result = await model.generateContentStream(lastMsg.content);
+            const result = await model.generateContentStream(parts);
             for await (const chunk of result.stream) {
                 const text = chunk.text();
                 fullContent += text;
@@ -173,7 +205,29 @@ export class OpenAIProvider {
     mapMessages(messages) {
         return messages.map(m => {
             let role = m.role;
-            const msg = { role, content: m.content };
+            // OpenAI Content Block handling
+            let content = m.content;
+            if (m.attachments && m.attachments.length > 0) {
+                const contentBlocks = [{ type: 'text', text: m.content }];
+                for (const att of m.attachments) {
+                    if (att.type === 'image') {
+                        contentBlocks.push({
+                            type: 'image_url',
+                            image_url: {
+                                url: `data:${att.mimeType};base64,${att.content}`
+                            }
+                        });
+                    }
+                    else if (att.type === 'text' || att.type === 'file') {
+                        contentBlocks.push({
+                            type: 'text',
+                            text: `\n[Attachment: ${att.filename || 'file'}]\n${att.content}`
+                        });
+                    }
+                }
+                content = contentBlocks;
+            }
+            const msg = { role, content }; // Assign mapped content
             if (role === 'assistant' && m.toolCalls) {
                 msg.tool_calls = m.toolCalls.map(tc => ({
                     id: tc.id,

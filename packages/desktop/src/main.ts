@@ -78,11 +78,11 @@ import YAML from 'yaml';
 
 // ... existing code ...
 
-ipcMain.handle('send-user-message', async (event, text) => {
-    console.log("Main process received:", text);
+ipcMain.handle('send-user-message', async (event, text, attachments = []) => {
+    console.log("Main process received:", text, "with", attachments.length, "attachments");
     try {
         const agent = await getOrchestrator();
-        const response = await agent.handleInput(text);
+        const response = await agent.handleInput(text, attachments);
         return response;
     } catch (error: any) {
         console.error("Agent Error:", error);
@@ -90,11 +90,11 @@ ipcMain.handle('send-user-message', async (event, text) => {
     }
 });
 
-ipcMain.on('send-user-message-stream', async (event, text) => {
-    console.log("Main process received stream request:", text);
+ipcMain.on('send-user-message-stream', async (event, text, attachments = []) => {
+    console.log("Main process received stream request:", text, "with", attachments.length, "attachments");
     try {
         const agent = await getOrchestrator();
-        const stream = agent.handleInputStream(text);
+        const stream = agent.handleInputStream(text, attachments);
 
         for await (const chunk of stream) {
             // Send chunk to renderer
@@ -134,6 +134,11 @@ ipcMain.handle('update-session-stage', async (event, sessionId, stageId) => {
 ipcMain.handle('load-session', async (event, sessionId) => {
     const agent = await getOrchestrator();
     return agent.loadSession(sessionId);
+});
+
+ipcMain.handle('delete-session', async (event, sessionId) => {
+    const agent = await getOrchestrator();
+    return agent.deleteSession(sessionId);
 });
 
 // --- Context Handlers ---

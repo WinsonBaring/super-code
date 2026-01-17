@@ -3,18 +3,24 @@ import { contextBridge, ipcRenderer } from 'electron';
 console.log('Preload script loading...');
 
 contextBridge.exposeInMainWorld('electronAPI', {
-    sendMessage: (text: string) => ipcRenderer.invoke('send-user-message', text),
-    sendMessageStream: (text: string, onChunk: (chunk: string) => void, onDone: () => void, onError: (err: string) => void) => {
-        // Remove prior listeners to avoid duplicates if any
+    sendMessage: (text: string, attachments: any[] = []) => ipcRenderer.invoke('send-user-message', text, attachments),
+    sendMessageStream: (
+        text: string,
+        attachments: any[] = [],
+        onChunk: (chunk: string) => void,
+        onDone: () => void,
+        onError: (err: string) => void
+    ) => {
+        // Remove previous listeners to avoid duplicates
         ipcRenderer.removeAllListeners('chat-reply-chunk');
         ipcRenderer.removeAllListeners('chat-reply-done');
         ipcRenderer.removeAllListeners('chat-reply-error');
 
-        ipcRenderer.on('chat-reply-chunk', (_, chunk) => onChunk(chunk));
+        ipcRenderer.on('chat-reply-chunk', (_event, chunk) => onChunk(chunk));
         ipcRenderer.on('chat-reply-done', () => onDone());
-        ipcRenderer.on('chat-reply-error', (_, err) => onError(err));
+        ipcRenderer.on('chat-reply-error', (_event, err) => onError(err));
 
-        ipcRenderer.send('send-user-message-stream', text);
+        ipcRenderer.send('send-user-message-stream', text, attachments);
     },
     getConfig: () => ipcRenderer.invoke('get-mcp-config'),
     saveConfig: (config: any) => ipcRenderer.invoke('save-mcp-config', config),
@@ -25,6 +31,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getStages: () => ipcRenderer.invoke('get-stages'),
     updateSessionStage: (sessionId: string, stageId: string) => ipcRenderer.invoke('update-session-stage', sessionId, stageId),
     loadSession: (sessionId: string) => ipcRenderer.invoke('load-session', sessionId),
+    deleteSession: (sessionId: string) => ipcRenderer.invoke('delete-session', sessionId),
 
     // Context
     getContexts: () => ipcRenderer.invoke('get-contexts'),

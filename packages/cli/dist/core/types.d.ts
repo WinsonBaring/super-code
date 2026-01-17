@@ -9,6 +9,13 @@ export interface Message {
     toolCalls?: ToolCall[];
     toolCallId?: string;
     timestamp?: number;
+    attachments?: Attachment[];
+}
+export interface Attachment {
+    type: 'image' | 'text' | 'file';
+    content: string;
+    mimeType: string;
+    filename?: string;
 }
 export interface ToolCall {
     id: string;
