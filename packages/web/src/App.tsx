@@ -233,7 +233,7 @@ function App() {
 
   return (
     <div className="app-layout">
-      <Sidebar activeTab={activeTab === 'preview' ? 'board' : activeTab} onTabChange={(tab) => handleTabChange(tab as any)} />
+      <Sidebar activeTab={activeTab === 'preview' ? 'board' : activeTab} onTabChange={(tab: any) => handleTabChange(tab)} />
 
       <main className="main-content">
         {activeTab === 'chat' ? (
