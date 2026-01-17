@@ -3,8 +3,15 @@ import path from 'path';
 import yaml from 'yaml';
 import { AgentConfig } from '../core/types.js';
 
+export interface MCPServerConfig {
+    command: string;
+    args: string[];
+    env?: Record<string, string>;
+}
+
 export interface AppConfig {
     agents: Record<string, AgentConfig>;
+    mcpServers?: Record<string, MCPServerConfig>;
 }
 
 export class ConfigLoader {

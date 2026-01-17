@@ -10,3 +10,9 @@ agents:
     model: "claude-3-5-sonnet"
     systemPrompt: "You are an expert software engineer."
     tools: ["read_file", "write_file"]
+
+mcpServers:
+  filesystem:
+    command: "npx"
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "/Users/winsonbaring/Documents/GitHub"]
+

@@ -41,6 +41,7 @@ export class GoogleGenAIProvider implements LLMProvider {
     async generate(messages: Message[], tools?: ToolDefinition[]): Promise<GenerationResult> {
         const model = this.genAI.getGenerativeModel({ model: this.modelName });
         const lastMsg = messages[messages.length - 1];
+
         try {
             const result = await model.generateContent(lastMsg.content);
             return {
@@ -64,25 +65,66 @@ export class OpenAIProvider implements LLMProvider {
 
     async generate(messages: Message[], tools?: ToolDefinition[]): Promise<GenerationResult> {
         try {
-            // Convert to OpenAI format
-            // types.ts defines role as 'user' | 'assistant' | 'system' | 'tool' which mostly maps to OpenAI
+            const openAiTools = tools?.map(t => ({
+                type: 'function',
+                function: {
+                    name: t.name,
+                    description: t.description,
+                    parameters: t.inputSchema || {}
+                }
+            }));
+
+            const apiMessages = messages.map(m => {
+                let role: 'user' | 'assistant' | 'system' | 'tool' = 'user';
+                if (m.role === 'assistant') role = 'assistant';
+                if (m.role === 'system') role = 'system';
+                if (m.role === 'tool') role = 'tool';
+
+                const msg: any = { role, content: m.content };
+
+                if (role === 'assistant' && m.toolCalls) {
+                    msg.tool_calls = m.toolCalls.map(tc => ({
+                        id: tc.id,
+                        type: 'function',
+                        function: {
+                            name: tc.name,
+                            arguments: JSON.stringify(tc.arguments)
+                        }
+                    }));
+                }
+
+                if (role === 'tool') {
+                    msg.tool_call_id = m.toolCallId || ("call_" + m.name);
+                }
+
+                return msg;
+            });
+
             const completion = await this.openai.chat.completions.create({
                 model: this.modelName,
-                messages: messages.map(m => ({
-                    role: m.role as any, // Cast to match strict types if needed, or map explicitly
-                    content: m.content
-                })),
+                messages: apiMessages as any,
+                tools: (openAiTools && openAiTools.length > 0) ? (openAiTools as any) : undefined,
             });
 
             const choice = completion.choices[0];
+            const message = choice.message;
+
+            const toolCalls = (message.tool_calls as any)?.map((tc: any) => ({
+                id: tc.id,
+                name: tc.function.name,
+                arguments: JSON.parse(tc.function.arguments)
+            }));
+
             return {
-                content: choice.message.content || "",
+                content: message.content || "",
+                toolCalls: toolCalls,
                 usage: {
                     inputTokens: completion.usage?.prompt_tokens || 0,
                     outputTokens: completion.usage?.completion_tokens || 0
                 }
             };
         } catch (err: any) {
+            console.error("OpenAI API Error:", err);
             return { content: `Error calling OpenAI: ${err.message}` };
         }
     }

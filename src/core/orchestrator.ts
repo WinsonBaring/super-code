@@ -1,10 +1,12 @@
 import { BaseAgent } from './agent.js';
 import { LLMProvider, MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
 import { ConfigLoader } from '../config/loader.js';
+import { McpClientManager } from '../mcp/client.js';
 
 export class Orchestrator {
     private defaultAgent: BaseAgent;
     private llmProvider: LLMProvider;
+    private mcpManager: McpClientManager;
     private agents: Map<string, BaseAgent> = new Map();
 
     constructor() {
@@ -26,12 +28,26 @@ export class Orchestrator {
         // Load config
         const configLoader = new ConfigLoader();
         const appConfig = configLoader.load();
+        this.mcpManager = new McpClientManager();
+
+        // Initialize MCP Servers (Fire and forget connection for now)
+        if (appConfig.mcpServers) {
+            console.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
+            for (const [name, config] of Object.entries(appConfig.mcpServers)) {
+                this.mcpManager.connectToServer(name, config); // Async connection
+            }
+        }
 
         console.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents from config...`);
 
+        // Define tool executor
+        const toolExecutor = async (name: string, args: any) => {
+            return this.mcpManager.callTool(name, args);
+        };
+
         // Initialize all agents from config
         for (const [key, config] of Object.entries(appConfig.agents)) {
-            this.agents.set(key, new BaseAgent(config, this.llmProvider));
+            this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor));
         }
 
         // fallback to default or first available
@@ -44,6 +60,8 @@ export class Orchestrator {
     }
 
     public async handleInput(input: string): Promise<string> {
-        return this.defaultAgent.run(input);
+        // TODO: Dynamically fetch tools from MCP manager and pass to agent
+        const tools = await this.mcpManager.listTools();
+        return this.defaultAgent.run(input, tools);
     }
 }

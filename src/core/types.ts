@@ -7,6 +7,7 @@ export interface Message {
     content: string;
     name?: string; // For tool responses
     toolCalls?: ToolCall[];
+    toolCallId?: string;
 }
 
 export interface ToolCall {
