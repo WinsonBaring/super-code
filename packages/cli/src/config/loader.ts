@@ -17,8 +17,8 @@ export interface AppConfig {
 export class ConfigLoader {
     private configPath: string;
 
-    constructor(configPath: string = 'agents.yaml') {
-        this.configPath = path.resolve(process.cwd(), configPath);
+    constructor(configPath?: string) {
+        this.configPath = configPath ? path.resolve(configPath) : path.resolve(process.cwd(), 'agents.yaml');
     }
 
     public load(): AppConfig {

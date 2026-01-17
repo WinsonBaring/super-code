@@ -9,7 +9,7 @@ export class Orchestrator {
     private mcpManager: McpClientManager;
     private agents: Map<string, BaseAgent> = new Map();
 
-    constructor() {
+    constructor(configPath?: string) {
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;
         const openaiKey = process.env.OPENAI_API_KEY;
@@ -26,7 +26,7 @@ export class Orchestrator {
         }
 
         // Load config
-        const configLoader = new ConfigLoader();
+        const configLoader = new ConfigLoader(configPath);
         const appConfig = configLoader.load();
         this.mcpManager = new McpClientManager();
 

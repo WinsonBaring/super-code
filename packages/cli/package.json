@@ -2,7 +2,8 @@
   "name": "@super-code/cli",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "dist/lib.js",
+  "types": "dist/lib.d.ts",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "tsx src/index.ts start",
