@@ -4,23 +4,47 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(0, 0, 0, 0.75);
     display: flex;
     justify-content: center;
     align-items: center;
     z-index: 1000;
-    backdrop-filter: blur(2px);
+    backdrop-filter: blur(4px);
+    animation: fadeIn 0.2s ease-out;
 }
 
 .modal-content {
-    background: var(--bg-primary);
-    border: 1px solid var(--border-color);
+    background: #1e1e1e;
+    border: 1px solid #333;
     border-radius: 12px;
     width: 600px;
     max-width: 90vw;
-    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
     display: flex;
     flex-direction: column;
+    animation: slideUp 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes slideUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 .modal-header {
@@ -82,25 +106,29 @@ label {
 input,
 textarea,
 select {
-    padding: 0.75rem;
+    padding: 0.85rem;
     border-radius: 6px;
-    border: 1px solid var(--border-color);
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-    font-size: 0.9375rem;
-    transition: border-color 0.2s;
+    border: 1px solid #333;
+    background: #252526;
+    color: #e0e0e0;
+    font-family: inherit;
+    font-size: 0.95rem;
+    transition: all 0.2s ease;
 }
 
 input:focus,
 textarea:focus,
 select:focus {
     outline: none;
-    border-color: var(--accent-color);
+    border-color: #007acc;
+    background: #2d2d2d;
+    box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.2);
 }
 
 textarea {
     resize: vertical;
-    min-height: 100px;
+    min-height: 120px;
+    line-height: 1.5;
 }
 
 .modal-actions {

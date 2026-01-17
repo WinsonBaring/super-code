@@ -12,30 +12,23 @@ interface FileNode {
 
 interface FileExplorerProps {
     onFileSelect: (path: string) => void;
+    initialPath?: string;
 }
 
-export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect }) => {
+export const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, initialPath }) => {
     const [rootNodes, setRootNodes] = useState<FileNode[]>([]);
 
     useEffect(() => {
         loadRoot();
-    }, []);
+    }, [initialPath]);
 
     const loadRoot = async () => {
         if (!window.electronAPI) return;
-        // Start from current working directory
-        // In a real app we'd expose cwd or currentProjectId's root
-        await window.electronAPI.selectDirectory(); // This is a hack, usually we want current project root
-        // But for now let's just use what listDirectory gives us if we pass a known path or update API to get root
-        // Wait, listDirectory(path). We need the ROOT path.
-        // Let's assume we can get the project root.
 
-        // For this MVP, let's just list the current directory of the process which we can get via node or passing '.'
-        // IPC listDirectory('.') might work if relative paths are resolved to cwd.
         try {
-            // Get CWD from backend via a small ping or just pass '.' 
-            // Actually, let's assume '.' works for now.
-            const nodes = await window.electronAPI.listDirectory('.');
+            // Use provided initialPath or default to '.' (CWD)
+            const path = initialPath || '.';
+            const nodes = await window.electronAPI.listDirectory(path);
             setRootNodes(nodes);
         } catch (err) {
             console.error("Failed to list root:", err);

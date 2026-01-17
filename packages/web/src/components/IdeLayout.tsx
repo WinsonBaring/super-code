@@ -7,9 +7,10 @@ import './IdeLayout.css';
 
 interface IdeLayoutProps {
     children: React.ReactNode;
+    initialPath?: string;
 }
 
-export const IdeLayout: React.FC<IdeLayoutProps> = ({ children }) => {
+export const IdeLayout: React.FC<IdeLayoutProps> = ({ children, initialPath }) => {
     const [activeRightTab, setActiveRightTab] = useState<'chat' | 'terminal'>('chat');
     const [activeFile, setActiveFile] = useState<string | null>(null);
 
@@ -81,7 +82,7 @@ export const IdeLayout: React.FC<IdeLayoutProps> = ({ children }) => {
             >
                 {/* Explorer */}
                 <div style={{ width: `${explorerWidth}%`, height: '100%', overflow: 'hidden' }}>
-                    <FileExplorer onFileSelect={setActiveFile} />
+                    <FileExplorer onFileSelect={setActiveFile} initialPath={initialPath} />
                 </div>
 
                 {/* Left Resizer */}

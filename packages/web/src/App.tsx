@@ -12,6 +12,7 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { ProjectTabBar } from './components/ProjectTabBar';
 import { NewTaskModal } from './components/NewTaskModal';
 import { AgentsView } from './components/AgentsView';
+import { ApiKeysModal } from './components/ApiKeysModal';
 import { IdeLayout } from './components/IdeLayout';
 
 
@@ -34,10 +35,11 @@ function App() {
   const [previewSessionId, setPreviewSessionId] = useState<string | null>(null);
   const [previewMessages, setPreviewMessages] = useState<Message[]>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
-  const [openProjects, setOpenProjects] = useState<{ id: string; name: string }[]>([]);
+  const [openProjects, setOpenProjects] = useState<{ id: string; name: string; path?: string }[]>([]);
 
   // New Task Modal
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
+  const [isApiKeysModalOpen, setIsApiKeysModalOpen] = useState(false);
 
 
   // Auto-scroll to bottom of chat
@@ -265,7 +267,7 @@ function App() {
       if (project) {
         setOpenProjects(prev => {
           if (prev.find(p => p.id === projectId)) return prev;
-          return [...prev, { id: project.id, name: project.name }];
+          return [...prev, { id: project.id, name: project.name, path: project.path }];
         });
 
         // 2. Select project in backend
@@ -319,12 +321,13 @@ function App() {
                 activeTab={activeTab === 'preview' ? 'board' : activeTab}
                 onTabChange={(tab: any) => handleTabChange(tab)}
                 onSwitchProject={() => setCurrentProjectId(null)} // Keeps tabs open, just shows welcome
+                onOpenApiKeys={() => setIsApiKeysModalOpen(true)}
               />
 
               <main className="main-content">
                 {activeTab === 'chat' ? (
 
-                  <IdeLayout>
+                  <IdeLayout initialPath={openProjects.find(p => p.id === currentProjectId)?.path}>
                     <div className="chat-view" style={{ height: '100%' }}>
                       <header className="chat-header">
                         <h1>Super Code</h1>
@@ -451,6 +454,10 @@ function App() {
             setActiveTab('chat');
           }
         }}
+      />
+      <ApiKeysModal
+        isOpen={isApiKeysModalOpen}
+        onClose={() => setIsApiKeysModalOpen(false)}
       />
     </div>
   );

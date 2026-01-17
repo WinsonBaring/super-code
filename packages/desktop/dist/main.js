@@ -246,11 +246,15 @@ ipcMain.handle('write-terminal', async (event, data) => {
 ipcMain.handle('list-directory', async (event, dirPath) => {
     try {
         const dirents = await fs.readdir(dirPath, { withFileTypes: true });
-        return dirents.map(dirent => ({
+        const IGNORED_NAMES = ['node_modules', '.git', 'dist', 'build', 'out', 'release', '.DS_Store'];
+        return dirents
+            .filter(dirent => !IGNORED_NAMES.includes(dirent.name))
+            .map(dirent => ({
             name: dirent.name,
             isDirectory: dirent.isDirectory(),
             path: path.join(dirPath, dirent.name)
-        })).sort((a, b) => {
+        }))
+            .sort((a, b) => {
             if (a.isDirectory === b.isDirectory) {
                 return a.name.localeCompare(b.name);
             }

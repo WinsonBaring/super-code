@@ -2,15 +2,18 @@
     "name": "@super-code/desktop",
     "version": "1.0.0",
     "type": "module",
+    "description": "AI-powered coding assistant",
+    "author": "Super Code Team",
     "main": "dist/main.js",
     "scripts": {
         "start": "electron .",
         "build": "tsc",
         "pack": "electron-builder --dir",
-        "dist": "electron-builder"
+        "dist": "electron-builder",
+        "postinstall": "electron-builder install-app-deps"
     },
     "devDependencies": {
-        "electron": "^28.1.0",
+        "electron": "28.1.4",
         "electron-builder": "^24.9.1",
         "typescript": "^5.3.3"
     },
@@ -19,5 +22,25 @@
         "dotenv": "^17.2.3",
         "node-pty": "^1.1.0",
         "yaml": "^2.8.2"
+    },
+    "build": {
+        "appId": "com.supercode.desktop",
+        "productName": "Super Code",
+        "directories": {
+            "output": "release"
+        },
+        "mac": {
+            "target": {
+                "target": "dmg",
+                "arch": [
+                    "x64"
+                ]
+            },
+            "identity": null
+        },
+        "files": [
+            "dist/**/*",
+            "package.json"
+        ]
     }
 }

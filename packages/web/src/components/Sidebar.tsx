@@ -1,80 +1,122 @@
-import { MessageSquare, Settings, Box, Layout, Users, Database, GitBranch, Folder } from 'lucide-react';
+import React, { useState } from 'react';
+import { MessageSquare, Settings, Layout, Users, Database, GitBranch, Folder, Key, ChevronLeft, Menu } from 'lucide-react';
 import './Sidebar.css';
 
 interface SidebarProps {
     activeTab: 'chat' | 'settings' | 'board' | 'context' | 'timeline' | 'agents';
     onTabChange: (tab: 'chat' | 'settings' | 'board' | 'context' | 'timeline' | 'agents') => void;
     onSwitchProject: () => void;
+    onOpenApiKeys: () => void;
 }
 
-export function Sidebar({ activeTab, onTabChange, onSwitchProject }: SidebarProps) {
-    return (
-        <div className="sidebar">
+export function Sidebar({ activeTab, onTabChange, onSwitchProject, onOpenApiKeys }: SidebarProps) {
+    const [isExpanded, setIsExpanded] = useState(true);
 
-            <div className="sidebar-logo">
-                <Box size={28} className="logo-icon" />
+    return (
+        <div className={`sidebar ${isExpanded ? 'expanded' : 'collapsed'}`}>
+            <div className="sidebar-header">
+                {isExpanded && <span className="logo-text">Super Code</span>}
+                <button
+                    className="toggle-btn"
+                    onClick={() => setIsExpanded(!isExpanded)}
+                    title={isExpanded ? "Collapse Sidebar" : "Expand Sidebar"}
+                >
+                    {isExpanded ? <ChevronLeft size={20} /> : <Menu size={20} />}
+                </button>
             </div>
 
             <nav className="sidebar-nav">
-                <button
-                    className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
+                <NavItem
+                    icon={<MessageSquare size={24} />}
+                    label="Chat"
+                    isActive={activeTab === 'chat'}
                     onClick={() => onTabChange('chat')}
-                    title="Chat"
-                >
-                    <MessageSquare size={24} />
-                </button>
+                    isExpanded={isExpanded}
+                />
 
-                <button
-                    className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-                    onClick={() => onTabChange('settings')}
-                    title="Settings"
-                >
-                    <Settings size={20} />
-                </button>
+                <div className="nav-separator" />
 
-                <div className="nav-separator" style={{ height: '1px', background: 'var(--border-subtle)', margin: '8px 16px' }} />
-
-                <button
-                    className={`nav-item ${activeTab === 'board' ? 'active' : ''}`}
+                <NavItem
+                    icon={<Layout size={20} />}
+                    label="Kanban Board"
+                    isActive={activeTab === 'board'}
                     onClick={() => onTabChange('board')}
-                    title="Kanban Board"
-                >
-                    <Layout size={20} />
-                </button>
+                    isExpanded={isExpanded}
+                />
 
-                <button
-                    className={`nav-item ${activeTab === 'agents' ? 'active' : ''}`}
+                <NavItem
+                    icon={<Users size={20} />}
+                    label="Agents"
+                    isActive={activeTab === 'agents'}
                     onClick={() => onTabChange('agents')}
-                    title="Agents"
-                >
-                    <Users size={20} />
-                </button>
+                    isExpanded={isExpanded}
+                />
 
-                <button
-                    className={`nav-item ${activeTab === 'context' ? 'active' : ''}`}
+                <NavItem
+                    icon={<Database size={20} />}
+                    label="Context"
+                    isActive={activeTab === 'context'}
                     onClick={() => onTabChange('context')}
-                    title="Context"
-                >
-                    <Database size={20} />
-                </button>
-                <button
-                    className={`nav-item ${activeTab === 'timeline' ? 'active' : ''}`}
+                    isExpanded={isExpanded}
+                />
+
+                <NavItem
+                    icon={<GitBranch size={24} />}
+                    label="Timeline"
+                    isActive={activeTab === 'timeline'}
                     onClick={() => onTabChange('timeline')}
-                    title="Timeline"
-                >
-                    <GitBranch size={24} />
-                </button>
+                    isExpanded={isExpanded}
+                />
 
-                <div className="nav-separator" style={{ height: '1px', background: 'var(--border-subtle)', margin: '8px 16px' }} />
+                <div className="nav-spacer" />
 
-                <button
-                    className="nav-item"
+                <div className="nav-separator" />
+
+                <NavItem
+                    icon={<Key size={20} />}
+                    label="API Keys"
+                    isActive={false}
+                    onClick={onOpenApiKeys}
+                    isExpanded={isExpanded}
+                />
+
+                <NavItem
+                    icon={<Settings size={20} />}
+                    label="Settings"
+                    isActive={activeTab === 'settings'}
+                    onClick={() => onTabChange('settings')}
+                    isExpanded={isExpanded}
+                />
+
+                <NavItem
+                    icon={<Folder size={24} />}
+                    label="Switch Project"
+                    isActive={false}
                     onClick={onSwitchProject}
-                    title="Switch Project"
-                >
-                    <Folder size={24} />
-                </button>
+                    isExpanded={isExpanded}
+                />
             </nav>
-        </div >
+        </div>
+    );
+}
+
+interface NavItemProps {
+    icon: React.ReactNode;
+    label: string;
+    isActive: boolean;
+    onClick: () => void;
+    isExpanded: boolean;
+}
+
+function NavItem({ icon, label, isActive, onClick, isExpanded }: NavItemProps) {
+    return (
+        <button
+            className={`nav-item ${isActive ? 'active' : ''} ${isExpanded ? 'expanded' : ''}`}
+            onClick={onClick}
+            title={isExpanded ? '' : label}
+        >
+            <div className="nav-icon">{icon}</div>
+            {isExpanded && <span className="nav-label">{label}</span>}
+        </button>
     );
 }
