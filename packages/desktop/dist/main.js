@@ -1,8 +1,16 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+// Try to load .env from likely locations
+// 1. Project root (production/dev)
+dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+// 2. CLI src (dev fallback)
+dotenv.config({ path: path.resolve(__dirname, '../../cli/src/.env') });
+// 3. Root src (dev fallback)
+dotenv.config({ path: path.resolve(__dirname, '../../../../src/.env') });
 function createWindow() {
     const win = new BrowserWindow({
         width: 1200,
@@ -49,6 +57,9 @@ async function getOrchestrator() {
     }
     return orchestrator;
 }
+import fs from 'fs/promises';
+import YAML from 'yaml';
+// ... existing code ...
 ipcMain.handle('send-user-message', async (event, text) => {
     console.log("Main process received:", text);
     try {
@@ -59,5 +70,29 @@ ipcMain.handle('send-user-message', async (event, text) => {
     catch (error) {
         console.error("Agent Error:", error);
         return `Error: ${error.message}`;
+    }
+});
+const AGENTS_CONFIG_PATH = path.resolve(__dirname, '../../cli/agents.yaml');
+ipcMain.handle('get-mcp-config', async () => {
+    try {
+        const fileContent = await fs.readFile(AGENTS_CONFIG_PATH, 'utf8');
+        return YAML.parse(fileContent);
+    }
+    catch (error) {
+        console.error("Failed to read config:", error);
+        throw error;
+    }
+});
+ipcMain.handle('save-mcp-config', async (event, config) => {
+    try {
+        const yamlStr = YAML.stringify(config);
+        await fs.writeFile(AGENTS_CONFIG_PATH, yamlStr, 'utf8');
+        // Reset orchestrator to reload config on next request
+        orchestrator = null;
+        return "saved";
+    }
+    catch (error) {
+        console.error("Failed to save config:", error);
+        throw error;
     }
 });
