@@ -15,8 +15,6 @@
     height: 100%;
     position: relative;
     background: var(--bg-app);
-    /* Space for Mac traffic lights */
-    padding-top: 44px;
 }
 
 /* Drag Region */
