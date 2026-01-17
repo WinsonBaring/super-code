@@ -1,0 +1,12 @@
+agents:
+  default:
+    name: "Helpful Assistant"
+    model: "simulated-model"
+    systemPrompt: "You are a helpful AI assistant running in a simulated environment."
+    tools: []
+  
+  coder:
+    name: "Code Expert"
+    model: "claude-3-5-sonnet"
+    systemPrompt: "You are an expert software engineer."
+    tools: ["read_file", "write_file"]
