@@ -17,7 +17,9 @@ function App() {
     try {
       // Check if running in Electron
       if (window.electronAPI) {
+        console.log("Sending message to Electron:", userMsg.content);
         const response = await window.electronAPI.sendMessage(userMsg.content);
+        console.log("Received response from Electron:", response);
         setMessages(prev => [...prev, { role: 'agent', content: response }]);
       } else {
         // Fallback for web-only dev

@@ -10,11 +10,13 @@ function createWindow() {
         width: 1200,
         height: 800,
         webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
+            preload: path.join(__dirname, 'preload.cjs'),
             nodeIntegration: false,
-            contextIsolation: true
+            contextIsolation: true,
+            sandbox: false // Disable sandbox to debug preload
         },
     });
+    console.log('Preload script path:', path.join(__dirname, 'preload.cjs'));
 
     // Default to dev URL for now
     // In real implementation, we would check process.env or args
@@ -25,7 +27,7 @@ function createWindow() {
     });
 
     // Open DevTools
-    // win.webContents.openDevTools();
+    win.webContents.openDevTools();
 }
 
 app.whenReady().then(() => {
