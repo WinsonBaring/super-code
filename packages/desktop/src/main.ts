@@ -108,6 +108,74 @@ ipcMain.on('send-user-message-stream', async (event, text) => {
     }
 });
 
+// --- Kanban Handlers ---
+ipcMain.handle('get-sessions', async () => {
+    const agent = await getOrchestrator();
+    return agent.listSessions();
+});
+
+ipcMain.handle('create-session', async (event, title) => {
+    const agent = await getOrchestrator();
+    return agent.createSession(title);
+});
+
+ipcMain.handle('get-stages', async () => {
+    const agent = await getOrchestrator();
+    return agent.getStages();
+});
+
+ipcMain.handle('update-session-stage', async (event, sessionId, stageId) => {
+    const agent = await getOrchestrator();
+    return agent.updateSessionStage(sessionId, stageId);
+});
+
+ipcMain.handle('load-session', async (event, sessionId) => {
+    const agent = await getOrchestrator();
+    return agent.loadSession(sessionId);
+});
+
+// --- Context Handlers ---
+ipcMain.handle('get-contexts', async () => {
+    const agent = await getOrchestrator();
+    return agent.getContexts();
+});
+
+ipcMain.handle('create-context', async (event, name, content) => {
+    const agent = await getOrchestrator();
+    return agent.createContext(name, content);
+});
+
+ipcMain.handle('update-context', async (event, id, content) => {
+    const agent = await getOrchestrator();
+    return agent.updateContext(id, content);
+});
+
+ipcMain.handle('delete-context', async (event, id) => {
+    const agent = await getOrchestrator();
+    return agent.deleteContext(id);
+});
+
+ipcMain.handle('add-context-to-session', async (event, sessionId, contextId) => {
+    const agent = await getOrchestrator();
+    return agent.addContextToSession(sessionId, contextId);
+});
+
+ipcMain.handle('remove-context-from-session', async (event, sessionId, contextId) => {
+    const agent = await getOrchestrator();
+    return agent.removeContextFromSession(sessionId, contextId);
+});
+
+// --- Time Travel Handlers ---
+ipcMain.handle('fork-session', async (event, sessionId, messageId) => {
+    const agent = await getOrchestrator();
+    return agent.forkSession(sessionId, messageId);
+});
+
+ipcMain.handle('truncate-session', async (event, sessionId, messageId) => {
+    const agent = await getOrchestrator();
+    return agent.truncateSession(sessionId, messageId);
+});
+
 const AGENTS_CONFIG_PATH = path.resolve(__dirname, '../../cli/agents.yaml');
 
 ipcMain.handle('get-mcp-config', async () => {
