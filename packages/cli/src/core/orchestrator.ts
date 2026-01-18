@@ -42,6 +42,10 @@ export class Orchestrator {
         await this.updateCurrentAgentSystemPrompt(instructions);
     }
 
+    public getActiveAgent(): BaseAgent | null {
+        return this.defaultAgent;
+    }
+
     constructor(configPath?: string) {
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;

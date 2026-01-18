@@ -42,6 +42,7 @@ export interface ToolDefinition {
 export interface AgentConfig {
     id?: string; // Optional ID for runtime reference
     name: string;
+    description?: string;
     model: string;
     systemPrompt: string;
     tools: string[]; // List of tool names allowed
