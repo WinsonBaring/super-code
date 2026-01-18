@@ -14,7 +14,8 @@ export default defineConfig({
                 text: 'Core',
                 items: [
                     { text: 'Introduction', link: '/guide/what-is-super-code' },
-                    { text: 'Configuration', link: '/guide/configuration' }
+                    { text: 'Configuration', link: '/guide/configuration' },
+                    { text: 'Agents', link: '/guide/agents' }
                 ]
             },
             {

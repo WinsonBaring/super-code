@@ -25,6 +25,10 @@ export class BaseAgent {
         }
     }
 
+    public getConfig(): AgentConfig {
+        return this.config;
+    }
+
     public updateSystemPrompt(newPrompt: string) {
         const systemMsgIndex = this.messages.findIndex(m => m.role === 'system');
         if (systemMsgIndex !== -1) {
@@ -38,6 +42,24 @@ export class BaseAgent {
         }
         // Also update config for persistence if needed
         this.config.systemPrompt = newPrompt;
+    }
+
+    public filterTools(allTools: ToolDefinition[]): ToolDefinition[] {
+        if (!this.config.tools || this.config.tools.length === 0) {
+            // If tools array is not defined or empty, decide default policy.
+            // Option A: Allow all tools (backwards compatibility).
+            // Option B: Allow no tools.
+            // Given the requirement is "restriction", and previous default was "all",
+            // let's assume if 'tools' is missing, it means FULL ACCESS (legacy agents).
+            // But if it is an empty array [], it might mean NO TOOLS.
+            // Let's check if 'tools' key exists in config.
+            if (this.config.tools === undefined) return allTools;
+            if (this.config.tools.length === 0) return [];
+        }
+
+        // Filter: Include tools that match names in config.tools
+        // Could support glob patterns later, for now exact match.
+        return allTools.filter(t => this.config.tools!.includes(t.name));
     }
 
     private getLastMessageId(): string | null {

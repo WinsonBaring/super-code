@@ -193,20 +193,30 @@ export class Orchestrator {
         }
     }
 
-    public setActiveAgent(agentKey: string) {
-        const agent = this.agents.get(agentKey);
+    public async setActiveAgent(agentKey: string) {
+        let agent = this.agents.get(agentKey);
+
+        // If not found, try reloading config once (in case it was just created)
         if (!agent) {
-            throw new Error(`Agent '${agentKey}' not found.`);
+            // Check if agentKey matches an ID in storage?
+            // listAgents loads from storage.
+            // But we reload entire config for simplicity as that populates this.agents
+            console.log(`[Orchestrator] Agent '${agentKey}' not in memory. Reloading config...`);
+            await this.reloadConfig(this._currentProjectId || undefined);
+            agent = this.agents.get(agentKey);
+
+            // If still not found by name, try finding by ID since some commands pass ID
+            if (!agent) {
+                const found = Array.from(this.agents.values()).find(a => a.getConfig().id === agentKey);
+                if (found) agent = found;
+            }
+        }
+
+        if (!agent) {
+            throw new Error(`Agent '${agentKey}' not found even after reload.`);
         }
         this.defaultAgent = agent;
         console.log(`[Orchestrator] Active agent set to: ${agentKey}`);
-
-        // Optionally update current session to use this agent? 
-        // For now, CLI session is ephemeral or tied to "currentSessionId".
-        // If we change agent, we might want to carry over history or start fresh?
-        // BaseAgent keeps its own history. 
-        // If we switch agents, we switch history context too unless we copy it.
-        // For subagents, usually they have their own context. So clean switch is fine.
     }
 
     public async handleInput(input: string, attachments: import('./types.js').Attachment[] = []): Promise<string> {
@@ -215,10 +225,13 @@ export class Orchestrator {
             await this.ensureProjectAndSession();
         }
 
-        const tools = await this.mcpManager.listTools();
+        const allTools = await this.mcpManager.listTools();
         if (!this.defaultAgent) throw new Error("No agent initialized");
 
-        const response = await this.defaultAgent.run(input, tools, attachments);
+        // Filter tools based on agent config
+        const allowedTools = this.defaultAgent.filterTools(allTools);
+
+        const response = await this.defaultAgent.run(input, allowedTools, attachments);
 
         await this.saveCurrentSession();
         return response;
@@ -229,10 +242,13 @@ export class Orchestrator {
             await this.ensureProjectAndSession();
         }
 
-        const tools = await this.mcpManager.listTools();
+        const allTools = await this.mcpManager.listTools();
         if (!this.defaultAgent) throw new Error("No agent initialized");
 
-        yield* this.defaultAgent.runStream(input, tools, attachments);
+        // Filter tools based on agent config
+        const allowedTools = this.defaultAgent.filterTools(allTools);
+
+        yield* this.defaultAgent.runStream(input, allowedTools, attachments);
 
         await this.saveCurrentSession();
         return "";

@@ -40,6 +40,7 @@ export interface ToolDefinition {
 }
 
 export interface AgentConfig {
+    id?: string; // Optional ID for runtime reference
     name: string;
     model: string;
     systemPrompt: string;
