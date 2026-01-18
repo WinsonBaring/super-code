@@ -2,6 +2,16 @@
 
 The Super Code CLI is the core "agentic" interface.
 
+## Installation
+
+To install the CLI globally:
+```bash
+npm install -g @winson3213/super-code-cli
+```
+
+## Global Configuration
+Ensure you have your API keys set up in `~/.super-code/.env`.
+
 ## Slash Commands
 In the interactive session (`super-code start`), use these commands:
 

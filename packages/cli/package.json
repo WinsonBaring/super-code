@@ -1,16 +1,24 @@
 {
-  "name": "@super-code/cli",
-  "version": "1.0.0",
-  "description": "",
   "main": "dist/lib.js",
+  "name": "@winson3213/super-code-cli",
+  "bin": {
+    "super-code": "dist/index.js"
+  },
   "types": "dist/lib.d.ts",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "tsx src/index.ts start",
+    "start": "NODE_ENV=development tsx src/index.ts start",
     "build": "tsc",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "prepublishOnly": "npm run build"
   },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ],
   "keywords": [],
   "author": "",
   "license": "ISC",
@@ -35,5 +43,6 @@
     "ora": "^9.0.0",
     "yaml": "^2.8.2",
     "zod": "^4.3.5"
-  }
+  },
+  "version": "1.0.0"
 }

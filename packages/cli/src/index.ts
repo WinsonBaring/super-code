@@ -17,9 +17,16 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Try to load .env from current dir or src dir
+// Try to load .env from multiple locations
+import os from 'os';
+// 1. Project-specific (.env in CWD) - handled by default dotenv.config()
+dotenv.config();
+
+// 2. Global User Config (~/.super-code/.env)
+dotenv.config({ path: path.join(os.homedir(), '.super-code', '.env') });
+
+// 3. Package default (fallback)
 dotenv.config({ path: path.resolve(__dirname, '.env') });
-dotenv.config(); // fallback to default logic (cwd)
 
 const program = new Command();
 
@@ -33,7 +40,10 @@ program
     .description('Start the agent session')
     .option('--dangerously-skip-permissions', 'Skip permission checks for tool execution')
     .action(async (options) => {
+        const isDev = process.env.NODE_ENV === 'development';
         console.log(chalk.blue('Starting Super Agent...'));
+        console.log(chalk.gray(`Environment: ${isDev ? chalk.yellow('DEVELOPMENT') : chalk.green('PRODUCTION')} v${pkg.version}`));
+
         if (options.dangerouslySkipPermissions) {
             console.log(chalk.red.bold('⚠️  WARNING: permission checks disabled via --dangerously-skip-permissions'));
         }
@@ -60,14 +70,24 @@ program
         console.log(chalk.gray("Type 'exit' or '/exit' to quit. Type '/help' for commands."));
 
         while (true) {
-            const { userInput } = await inquirer.prompt([
-                {
-                    type: 'input',
-                    name: 'userInput',
-                    message: 'You:',
-                    prefix: '>',
-                },
-            ]);
+            let userInput = '';
+            try {
+                const answer = await inquirer.prompt([
+                    {
+                        type: 'input',
+                        name: 'userInput',
+                        message: 'You:',
+                        prefix: '>',
+                    },
+                ]);
+                userInput = answer.userInput;
+            } catch (error: any) {
+                if (error.constructor.name === 'ExitPromptError' || error.message.includes('SIGINT')) {
+                    console.log(chalk.gray('\nGoodbye!'));
+                    process.exit(0);
+                }
+                throw error;
+            }
 
             const trimmed = userInput.trim();
             if (!trimmed) continue;

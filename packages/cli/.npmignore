@@ -1,0 +1,9 @@
+# NPM Ignore
+node_modules
+*.ts
+!*.d.ts
+.env
+.npmrc
+.DS_Store
+src/
+tsconfig.json

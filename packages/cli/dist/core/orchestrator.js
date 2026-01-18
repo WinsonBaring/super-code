@@ -108,7 +108,14 @@ export class Orchestrator {
                 throw error;
             }
         };
+        const SYSTEM_SUFFIX = "\n\n[SYSTEM NOTICE]\nYou are running in an interactive CLI environment. Your output is streamed directly to the user's terminal. You CAN and SHOULD stream your response. Do not say you cannot stream. Be concise and helpful.";
         for (const [key, config] of Object.entries(appConfig.agents)) {
+            if (config.systemPrompt) {
+                config.systemPrompt += SYSTEM_SUFFIX;
+            }
+            else {
+                config.systemPrompt = "You are a helpful AI assistant." + SYSTEM_SUFFIX;
+            }
             this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor));
         }
         // Load Agents from Plugins
