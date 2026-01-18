@@ -1,0 +1,268 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import chalk from 'chalk';
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+const execAsync = promisify(exec);
+export class PluginRegistry {
+    plugins = new Map();
+    hooks = new Map();
+    commands = new Map();
+    outputStyles = new Map();
+    async loadPlugins(pluginDirs) {
+        console.log(chalk.blue(`[PluginRegistry] Scanning for plugins in: ${pluginDirs.join(', ')}`));
+        for (const dir of pluginDirs) {
+            try {
+                const entries = await fs.readdir(dir, { withFileTypes: true });
+                for (const entry of entries) {
+                    if (entry.isDirectory()) {
+                        await this.loadPlugin(path.join(dir, entry.name));
+                    }
+                }
+            }
+            catch (error) {
+                if (error.code !== 'ENOENT') {
+                    console.warn(chalk.yellow(`[PluginRegistry] Failed to scan directory ${dir}: ${error.message}`));
+                }
+            }
+        }
+    }
+    async loadPlugin(pluginPath) {
+        const manifestPath = path.join(pluginPath, 'plugin.json');
+        // Support .claude-plugin directory structure or root plugin.json
+        let realManifestPath = manifestPath;
+        if (!(await this.fileExists(manifestPath))) {
+            const nestedManifest = path.join(pluginPath, '.claude-plugin', 'plugin.json');
+            if (await this.fileExists(nestedManifest)) {
+                realManifestPath = nestedManifest;
+            }
+            else {
+                return; // Not a plugin
+            }
+        }
+        try {
+            const content = await fs.readFile(realManifestPath, 'utf-8');
+            const manifest = JSON.parse(content);
+            const plugin = {
+                manifest,
+                path: pluginPath,
+                commands: [],
+                hooks: [],
+                outputStyles: [],
+                agents: []
+            };
+            // Load Commands
+            await this.loadCommands(plugin);
+            // Load Hooks
+            await this.loadHooks(plugin);
+            // Load Output Styles
+            await this.loadOutputStyles(plugin);
+            // Load Agents
+            await this.loadAgents(plugin);
+            this.plugins.set(manifest.name, plugin);
+            console.log(chalk.green(`[PluginRegistry] Loaded plugin: ${manifest.name} v${manifest.version}`));
+        }
+        catch (error) {
+            console.error(chalk.red(`[PluginRegistry] Failed to load plugin at ${pluginPath}: ${error.message}`));
+        }
+    }
+    async loadCommands(plugin) {
+        const cmdDir = path.join(plugin.path, 'commands');
+        if (await this.dirExists(cmdDir)) {
+            const files = await fs.readdir(cmdDir);
+            for (const file of files) {
+                if (file.endsWith('.md')) {
+                    const name = path.basename(file, '.md');
+                    const fullCmdName = `${plugin.manifest.name}:${name}`; // Namespaced
+                    const content = await fs.readFile(path.join(cmdDir, file), 'utf-8');
+                    // Simple frontmatter parse (extract description)
+                    const descMatch = content.match(/description:\s*(.*)/);
+                    const description = descMatch ? descMatch[1].trim() : 'No description';
+                    const command = {
+                        name: fullCmdName,
+                        description,
+                        path: path.join(cmdDir, file),
+                        pluginName: plugin.manifest.name
+                    };
+                    plugin.commands.push(command);
+                    this.commands.set(fullCmdName, command);
+                    // Also register short name for convenience (last wins if conflict for now)
+                    if (!this.commands.has(name)) {
+                        this.commands.set(name, command);
+                    }
+                }
+            }
+        }
+    }
+    async loadHooks(plugin) {
+        // Hooks can be in hooks/hooks.json
+        const hooksPath = path.join(plugin.path, 'hooks', 'hooks.json');
+        if (await this.fileExists(hooksPath)) {
+            try {
+                const content = await fs.readFile(hooksPath, 'utf-8');
+                const hookConfig = JSON.parse(content);
+                const events = hookConfig.hooks || {};
+                for (const [event, hookList] of Object.entries(events)) {
+                    if (Array.isArray(hookList)) {
+                        for (const h of hookList) {
+                            const hook = {
+                                event: event,
+                                type: h.hooks?.[0]?.type || 'command',
+                                command: h.hooks?.[0]?.command,
+                                matcher: h.matcher
+                            };
+                            plugin.hooks.push(hook);
+                            const existing = this.hooks.get(event) || [];
+                            existing.push(hook);
+                            this.hooks.set(event, existing);
+                        }
+                    }
+                }
+            }
+            catch (e) {
+                console.warn(chalk.yellow(`[PluginRegistry] Invalid hooks.json in ${plugin.manifest.name}: ${e.message}`));
+            }
+        }
+    }
+    async loadOutputStyles(plugin) {
+        // Stored in output-styles/
+        const stylesDir = path.join(plugin.path, 'output-styles'); // Not standard Claude Code, but logical
+        // Actually Claude Code docs say ~/.claude/output-styles or project/.claude/output-styles
+        // But for plugins it might be just root? Docs say "plugins can include much more...".
+        // Let's assume style files at root or output-styles dir.
+        // Let's assume output-styles dir for cleanliness.
+        if (await this.dirExists(stylesDir)) {
+            const files = await fs.readdir(stylesDir);
+            for (const file of files) {
+                if (file.endsWith('.md')) {
+                    const content = await fs.readFile(path.join(stylesDir, file), 'utf-8');
+                    // Extract Frontmatter
+                    const nameMatch = content.match(/name:\s*(.*)/);
+                    const name = nameMatch ? nameMatch[1].trim() : path.basename(file, '.md');
+                    const descMatch = content.match(/description:\s*(.*)/);
+                    const description = descMatch ? descMatch[1].trim() : '';
+                    // Remove frontmatter
+                    const instructions = content.replace(/---[\s\S]*?---/, '').trim();
+                    const style = {
+                        name,
+                        description,
+                        instructions
+                    };
+                    plugin.outputStyles.push(style);
+                    this.outputStyles.set(name, style);
+                }
+                else if (file.endsWith('.json')) {
+                    const content = await fs.readFile(path.join(stylesDir, file), 'utf-8');
+                    try {
+                        const style = JSON.parse(content);
+                        if (!style.name)
+                            style.name = path.basename(file, '.json');
+                        plugin.outputStyles.push(style);
+                        this.outputStyles.set(style.name, style);
+                    }
+                    catch (e) {
+                        console.warn(chalk.yellow(`[PluginRegistry] Failed to parse style ${file}: ${e.message}`));
+                    }
+                }
+            }
+        }
+    }
+    async loadAgents(plugin) {
+        const agentsDir = path.join(plugin.path, 'agents');
+        if (await this.dirExists(agentsDir)) {
+            const files = await fs.readdir(agentsDir);
+            for (const file of files) {
+                if (file.endsWith('.yaml') || file.endsWith('.yml')) {
+                    plugin.agents.push(path.join(agentsDir, file));
+                }
+            }
+        }
+    }
+    // --- Public API ---
+    getCommand(name) {
+        return this.commands.get(name);
+    }
+    getHooks(event) {
+        return this.hooks.get(event);
+    }
+    getAllCommands() {
+        return Array.from(this.commands.values());
+    }
+    getOutputStyle(name) {
+        return this.outputStyles.get(name);
+    }
+    getAllOutputStyles() {
+        return Array.from(this.outputStyles.values());
+    }
+    getAgentConfigs() {
+        let configs = [];
+        for (const p of this.plugins.values()) {
+            configs = configs.concat(p.agents);
+        }
+        return configs;
+    }
+    async executeHook(event, context) {
+        const hooks = this.hooks.get(event) || [];
+        if (hooks.length === 0)
+            return true;
+        for (const hook of hooks) {
+            // Check Matcher if present (RegEx)
+            if (hook.matcher && context.toolName) {
+                if (!new RegExp(hook.matcher).test(context.toolName)) {
+                    continue;
+                }
+            }
+            console.log(chalk.gray(`[Hook] Executing ${hook.event} hook...`));
+            // Prepare Input JSON for input
+            // We need to resolve command variables if any, but standard is JSON via stdin
+            try {
+                // If it's a script file relative to plugin, resolve it
+                let cmdToRun = hook.command;
+                // Hacky expansion of variables if needed, but strict mode uses stdin
+                await this.runShellCommand(cmdToRun, context);
+            }
+            catch (e) {
+                console.error(chalk.red(`[Hook] Failed: ${e.message}`));
+                console.error(chalk.red(`[Hook] Output: ${e.stderr}`));
+                // If exit code is non-zero, block execution
+                return false;
+            }
+        }
+        return true;
+    }
+    runShellCommand(command, input) {
+        return new Promise((resolve, reject) => {
+            const child = exec(command, (error, stdout, stderr) => {
+                if (error) {
+                    reject({ message: error.message, stderr });
+                }
+                else {
+                    resolve();
+                }
+            });
+            if (child.stdin) {
+                child.stdin.write(JSON.stringify(input));
+                child.stdin.end();
+            }
+        });
+    }
+    // Helpers
+    async fileExists(p) {
+        try {
+            await fs.access(p);
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+    async dirExists(p) {
+        try {
+            const stat = await fs.stat(p);
+            return stat.isDirectory();
+        }
+        catch {
+            return false;
+        }
+    }
+}

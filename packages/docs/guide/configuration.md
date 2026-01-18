@@ -1,0 +1,49 @@
+# Configuration Guide
+
+Super Code supports a hierarchical configuration system, allowing you to have global defaults and project-specific overrides.
+
+## Configuration File (`config.yaml`)
+
+The core configuration file is `config.yaml`. It defines:
+- **Agents**: Custom sub-agents with specific prompts and tools.
+- **MCP Servers**: Connections to Model Context Protocol servers.
+
+### Hierarchy
+Super Code looks for configuration in the following order (latter overrides former):
+
+1.  **Global Config**: `~/.super-code/config.yaml`
+    -   *Best for:* Personal generic agents, global MCP servers (e.g., specific to your user).
+2.  **Project Config**: `.super-code/config.yaml` (in current working directory)
+    -   *Best for:* Agents specific to a project's tech stack, project-specific MCP servers.
+
+## Configuration Schema
+
+Here is an example `config.yaml`:
+
+```yaml
+agents:
+  frontend-expert:
+    name: "Frontend Expert"
+    description: "Specialized in React and CSS"
+    model: "gemini-1.5-pro"
+    systemPrompt: |
+      You are a frontend expert. 
+      You prefer functional components and Tailwind CSS.
+    tools: [] # Optional: restrict tools
+
+mcpServers:
+  github:
+    command: "npx"
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_TOKEN: "your-token-here"
+```
+
+## Context-Aware Features
+
+When you start Super Code (CLI or Desktop) in a directory containing `.super-code/`:
+
+- **Agents**: Project-specific agents defined in `.super-code/config.yaml` become available.
+- **Plugins**: Plugins in `.super-code/plugins/` are automatically loaded.
+
+This allows you to "ship" configuration with your repository, ensuring every developer on the team uses the same agents and tools.

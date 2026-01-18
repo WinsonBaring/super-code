@@ -27,16 +27,41 @@ export class ConfigLoader {
     public load(projectId?: string): AppConfig {
         const globalConfig = this.loadConfigFile(this.globalConfigPath) || this.getDefaultConfig();
 
+        // 1. Try Loading from CWD .super-code/config.yaml (Context Aware)
+        // This is prioritized as the "Project Config" if no explicit ID is given, or merges on top?
+        // User request: "if I open the Super Code in this folder... configuration... should be in that same working directory"
+        // So CWD config overrides global.
+
+        const cwdConfigPath = path.join(process.cwd(), '.super-code', 'config.yaml');
+        const cwdConfig = this.loadConfigFile(cwdConfigPath);
+
+        let config = globalConfig;
+
+        if (cwdConfig) {
+            console.log(`[ConfigLoader] Loaded context configuration from ${cwdConfigPath}`);
+            config = this.mergeConfigs(config, cwdConfig);
+        }
+
+        // 2. Load Specific Project ID Config (if provided and different from CWD?)
+        // Legacy support or explicit project switch
         if (projectId) {
             const projectConfigPath = path.join(os.homedir(), '.super-code', 'projects', projectId, 'config.yaml');
             const projectConfig = this.loadConfigFile(projectConfigPath);
 
             if (projectConfig) {
-                return this.mergeConfigs(globalConfig, projectConfig);
+                config = this.mergeConfigs(config, projectConfig);
             }
         }
 
-        return globalConfig;
+        return config;
+    }
+
+    public getPluginPaths(): string[] {
+        const paths = [
+            path.join(os.homedir(), '.super-code', 'plugins'), // Global
+            path.join(process.cwd(), '.super-code', 'plugins') // Context
+        ];
+        return paths;
     }
 
     private loadConfigFile(filePath: string): AppConfig | null {

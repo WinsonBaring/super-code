@@ -9,6 +9,9 @@
     "web": "npm run dev --workspace=@super-code/web",
     "build": "npm run build --workspaces",
     "desktop": "npm start --workspace=@super-code/desktop",
-    "test": "npm test --workspaces"
+    "test": "npm test --workspaces",
+    "docs:dev": "npm run dev --workspace=@super-code/docs",
+    "docs:build": "npm run build --workspace=@super-code/docs",
+    "docs:preview": "npm run preview --workspace=@super-code/docs"
   }
 }

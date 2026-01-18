@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 const execAsync = promisify(exec);
+import { PluginRegistry } from './plugins.js';
 export class Orchestrator {
     defaultAgent = null;
     llmProvider;
@@ -19,6 +20,7 @@ export class Orchestrator {
     _currentProjectId = null;
     get currentProjectId() { return this._currentProjectId; }
     configLoader;
+    pluginRegistry; // Public for CLI access
     constructor(configPath) {
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;
@@ -37,15 +39,37 @@ export class Orchestrator {
         }
         // Load config
         this.configLoader = new ConfigLoader(configPath);
-        // Initial load (Global only)
+        // Plugin Registry
+        this.pluginRegistry = new PluginRegistry();
         // Initialize Storage
         this.storage = new StorageService();
-        // Fire and forget initialization
-        this.storage.initialize().catch(err => console.error("[Orchestrator] Failed to init storage", err));
-        this.contextEngine = new ContextEngine(this.storage, this.llmProvider);
         this.mcpManager = new McpClientManager();
+        this.contextEngine = new ContextEngine(this.storage, this.llmProvider);
+    }
+    async init() {
+        try {
+            await this.storage.initialize();
+        }
+        catch (err) {
+            console.error("[Orchestrator] Failed to init storage", err);
+        }
+        // Load Plugins
+        await this.loadPlugins();
         // Initial setup with global config
-        this.reloadConfig().catch(err => console.error("[Orchestrator] Failed initial config load", err));
+        try {
+            await this.reloadConfig();
+        }
+        catch (err) {
+            console.error("[Orchestrator] Failed initial config load", err);
+        }
+    }
+    async loadPlugins() {
+        const pluginPaths = this.configLoader.getPluginPaths();
+        await this.pluginRegistry.loadPlugins(pluginPaths);
+    }
+    permissionHandler = null;
+    setPermissionHandler(handler) {
+        this.permissionHandler = handler;
     }
     async reloadConfig(projectId) {
         console.log(`[Orchestrator] Reloading config (Project: ${projectId || 'Global'})...`);
@@ -54,11 +78,7 @@ export class Orchestrator {
         await this.mcpManager.disconnectAll();
         if (appConfig.mcpServers) {
             console.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
-            // We need to await connections to ensure tools are available for agents? 
-            // Current agent implementation fetches tools dynamically at runtime, so we can do this async.
-            // But let's act sequentially to be safe in logs.
             for (const [name, config] of Object.entries(appConfig.mcpServers)) {
-                // connection is fire-and-forget in previous impl, but good to await if possible or just fire.
                 this.mcpManager.connectToServer(name, config);
             }
         }
@@ -66,21 +86,81 @@ export class Orchestrator {
         this.agents.clear();
         console.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents...`);
         const toolExecutor = async (name, args) => {
-            return this.mcpManager.callTool(name, args);
+            // Check permissions if handler is set
+            if (this.permissionHandler) {
+                const allowed = await this.permissionHandler(name, args);
+                if (!allowed) {
+                    throw new Error(`User denied execution of tool '${name}'`);
+                }
+            }
+            // Hook: PreToolUse
+            const canProceed = await this.pluginRegistry.executeHook('PreToolUse', { toolName: name, toolInput: args });
+            if (!canProceed) {
+                throw new Error(`Execution of tool '${name}' blocked by PreToolUse hook.`);
+            }
+            try {
+                const result = await this.mcpManager.callTool(name, args);
+                // Hook: PostToolUse
+                await this.pluginRegistry.executeHook('PostToolUse', { toolName: name, toolInput: args, toolResult: result });
+                return result;
+            }
+            catch (error) {
+                throw error;
+            }
         };
         for (const [key, config] of Object.entries(appConfig.agents)) {
             this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor));
         }
+        // Load Agents from Plugins
+        const pluginAgentFiles = this.pluginRegistry.getAgentConfigs();
+        for (const agentFile of pluginAgentFiles) {
+            try {
+                // We need to parse YAML here. Simple read.
+                // Assuming ConfigLoader can parse generic YAML or we use simple fs/yaml parsing here.
+                // ConfigLoader is class, maybe we can use a helper or just read it.
+                // Let's rely on configLoader public helper if available or just duplicate yaml load for now to be safe.
+                // Actually ConfigLoader is designed for main config. Let's just use Yaml lib.
+                const content = await import('fs/promises').then(fs => fs.readFile(agentFile, 'utf-8'));
+                const { parse } = await import('yaml');
+                const config = parse(content);
+                // Use filename as ID if name not present, or sanitise name
+                // But typically plugins define agents with specific keys?
+                // Claude Code docs say "agents/" contains custom agent definitions. 
+                // Let's assume the YAML structure matches AgentConfig.
+                // Key collision mechanism? Namespace by plugin? 
+                // Let's namespace: pluginName:agentName to be safe? 
+                // But we don't track which plugin provided it easily here (array of paths).
+                // Let's just use config.name as key.
+                if (config.name) {
+                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                    console.log(`[Orchestrator] Loaded plugin agent: ${config.name}`);
+                }
+            }
+            catch (e) {
+                console.warn(`[Orchestrator] Failed to load agent from ${agentFile}: ${e.message}`);
+            }
+        }
         const firstAgent = this.agents.get('default') || this.agents.values().next().value;
         if (!firstAgent) {
-            // If no agents in config, maybe throw or fallback? 
-            // ConfigLoader defaults guarantees at least one agent if file missing.
-            // But if file exists and is empty agents, we might crash.
             console.warn("[Orchestrator] No agents found in config!");
         }
         else {
             this.defaultAgent = firstAgent;
         }
+    }
+    setActiveAgent(agentKey) {
+        const agent = this.agents.get(agentKey);
+        if (!agent) {
+            throw new Error(`Agent '${agentKey}' not found.`);
+        }
+        this.defaultAgent = agent;
+        console.log(`[Orchestrator] Active agent set to: ${agentKey}`);
+        // Optionally update current session to use this agent? 
+        // For now, CLI session is ephemeral or tied to "currentSessionId".
+        // If we change agent, we might want to carry over history or start fresh?
+        // BaseAgent keeps its own history. 
+        // If we switch agents, we switch history context too unless we copy it.
+        // For subagents, usually they have their own context. So clean switch is fine.
     }
     async handleInput(input, attachments = []) {
         // Ensure session
@@ -121,6 +201,15 @@ export class Orchestrator {
         }
     }
     // --- Session Management ---
+    async updateCurrentAgentSystemPrompt(newPrompt) {
+        if (this.defaultAgent) {
+            this.defaultAgent.updateSystemPrompt(newPrompt);
+            console.log(`[Orchestrator] Updated system prompt for active agent`);
+        }
+        else {
+            console.warn(`[Orchestrator] No active agent to update system prompt for.`);
+        }
+    }
     async getSessions(projectId) {
         return this.storage.listSessions(projectId);
     }

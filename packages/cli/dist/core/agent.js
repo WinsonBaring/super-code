@@ -18,6 +18,21 @@ export class BaseAgent {
             });
         }
     }
+    updateSystemPrompt(newPrompt) {
+        const systemMsgIndex = this.messages.findIndex(m => m.role === 'system');
+        if (systemMsgIndex !== -1) {
+            this.messages[systemMsgIndex].content = newPrompt;
+        }
+        else {
+            this.messages.unshift({
+                id: randomUUID(),
+                role: 'system',
+                content: newPrompt
+            });
+        }
+        // Also update config for persistence if needed
+        this.config.systemPrompt = newPrompt;
+    }
     getLastMessageId() {
         return this.messages.length > 0 ? this.messages[this.messages.length - 1].id : null;
     }

@@ -7,6 +7,7 @@ export declare class BaseAgent {
     protected messages: Message[];
     protected toolExecutor?: ToolExecutor;
     constructor(config: AgentConfig, llm: LLMProvider, toolExecutor?: ToolExecutor);
+    updateSystemPrompt(newPrompt: string): void;
     private getLastMessageId;
     run(userInput: string, tools?: ToolDefinition[], attachments?: import('./types.js').Attachment[]): Promise<string>;
     runStream(userInput: string, tools?: ToolDefinition[], attachments?: import('./types.js').Attachment[]): AsyncGenerator<string, string, void>;

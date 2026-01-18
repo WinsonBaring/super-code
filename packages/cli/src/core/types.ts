@@ -118,6 +118,52 @@ export interface Project {
     name: string;
     path?: string; // Optional: Link to local folder
     description?: string;
-    createdAt: number;
     lastAccessedAt: number;
 }
+
+// --- Plugin System Types ---
+
+export interface PluginManifest {
+    name: string;
+    description: string;
+    version: string;
+    author?: {
+        name: string;
+        email?: string;
+        url?: string;
+    };
+    homepage?: string;
+    repository?: string;
+    license?: string;
+}
+
+export interface Command {
+    name: string; // e.g., "hello" or "plugin:hello"
+    description: string;
+    usage?: string;
+    path: string; // Path to markdown file or script
+    pluginName?: string;
+}
+
+export interface Hook {
+    event: 'PreToolUse' | 'PostToolUse' | 'SessionStart' | 'SessionEnd' | 'Notification';
+    type: 'command' | 'script';
+    command: string; // Shell command to execute
+    matcher?: string; // Regex to match tool names (for Pre/PostToolUse)
+}
+
+export interface OutputStyle {
+    name: string;
+    description?: string;
+    instructions: string; // The system prompt override
+}
+
+export interface Plugin {
+    manifest: PluginManifest;
+    path: string;
+    commands: Command[];
+    hooks: Hook[];
+    outputStyles: OutputStyle[];
+    agents: string[]; // Paths to agent definitions
+}
+

@@ -1,4 +1,5 @@
 import { Session } from './types.js';
+import { PluginRegistry } from './plugins.js';
 export declare class Orchestrator {
     private defaultAgent;
     private llmProvider;
@@ -10,11 +11,18 @@ export declare class Orchestrator {
     private _currentProjectId;
     get currentProjectId(): string | null;
     private configLoader;
+    pluginRegistry: PluginRegistry;
     constructor(configPath?: string);
+    init(): Promise<void>;
+    private loadPlugins;
+    private permissionHandler;
+    setPermissionHandler(handler: (name: string, args: any) => Promise<boolean>): void;
     private reloadConfig;
+    setActiveAgent(agentKey: string): void;
     handleInput(input: string, attachments?: import('./types.js').Attachment[]): Promise<string>;
     handleInputStream(input: string, attachments?: import('./types.js').Attachment[]): AsyncGenerator<string, string, void>;
     private ensureProjectAndSession;
+    updateCurrentAgentSystemPrompt(newPrompt: string): Promise<void>;
     getSessions(projectId: string): Promise<any[]>;
     createSession(projectId: string, title?: string, description?: string, taskType?: any, agentId?: string): Promise<any>;
     loadSession(projectId: string, sessionId: string): Promise<Session['messages']>;

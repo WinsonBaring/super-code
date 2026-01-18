@@ -100,6 +100,44 @@ export interface Project {
     name: string;
     path?: string;
     description?: string;
-    createdAt: number;
     lastAccessedAt: number;
+}
+export interface PluginManifest {
+    name: string;
+    description: string;
+    version: string;
+    author?: {
+        name: string;
+        email?: string;
+        url?: string;
+    };
+    homepage?: string;
+    repository?: string;
+    license?: string;
+}
+export interface Command {
+    name: string;
+    description: string;
+    usage?: string;
+    path: string;
+    pluginName?: string;
+}
+export interface Hook {
+    event: 'PreToolUse' | 'PostToolUse' | 'SessionStart' | 'SessionEnd' | 'Notification';
+    type: 'command' | 'script';
+    command: string;
+    matcher?: string;
+}
+export interface OutputStyle {
+    name: string;
+    description?: string;
+    instructions: string;
+}
+export interface Plugin {
+    manifest: PluginManifest;
+    path: string;
+    commands: Command[];
+    hooks: Hook[];
+    outputStyles: OutputStyle[];
+    agents: string[];
 }

@@ -12,6 +12,7 @@ export declare class ConfigLoader {
     private globalConfigPath;
     constructor(customGlobalPath?: string);
     load(projectId?: string): AppConfig;
+    getPluginPaths(): string[];
     private loadConfigFile;
     private mergeConfigs;
     private getDefaultConfig;
