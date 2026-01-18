@@ -1,10 +1,12 @@
 import { BaseAgent } from './agent.js';
 import { Session, ToolDefinition } from './types.js';
+import { McpClientManager } from '../mcp/client.js';
 import { PluginRegistry } from './plugins.js';
 export declare class Orchestrator {
     private defaultAgent;
     private llmProvider;
     private mcpManager;
+    getMcpManager(): McpClientManager;
     private agents;
     private storage;
     private contextEngine;

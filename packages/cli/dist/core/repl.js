@@ -118,17 +118,22 @@ export class ShellRepl extends EventEmitter {
     }
     updatePrompt() {
         const width = process.stdout.columns || 80;
-        const line = '─'.repeat(width);
+        // Use width - 1 to be safe against edge wrapping
+        const line = '─'.repeat(Math.max(0, width - 1));
         this.promptStr = chalk.red(line) + '\n' + chalk.red('❯ ');
     }
     getFooter() {
-        const width = process.stdout.columns || 80;
+        const width = (process.stdout.columns || 80) - 1; // Safe width
         const bottomLine = chalk.red('─'.repeat(width));
         // Context Info
         const cwd = process.cwd().split('/').pop() || '~';
         const contextUsage = '33%';
         const branch = 'main';
-        const statusLine = `  Context: ${contextUsage} | ~/${cwd} on 🌿 ${branch}`;
+        const statusLineRaw = `  Context: ${contextUsage} | ~/${cwd} on 🌿 ${branch}`;
+        // Truncate status line
+        const statusLine = statusLineRaw.length > width
+            ? statusLineRaw.substring(0, width - 3) + '...'
+            : statusLineRaw;
         // 1. SLASH MENU MODE
         if (this.slashMenuOpen && this.filteredCommands.length > 0) {
             // Render Command List
@@ -136,7 +141,21 @@ export class ShellRepl extends EventEmitter {
                 const prefix = idx === this.slashMenuSelectionIndex ? chalk.red('❯ ') : '  ';
                 const cmdStr = chalk.bold(cmd.name.padEnd(15));
                 const desc = chalk.gray(cmd.description || '');
-                const line = `${prefix}${cmdStr} ${desc}`;
+                let line = `${prefix}${cmdStr} ${desc}`;
+                // Truncate line visually (strip ansi for length check if possible, or just rough it)
+                // Since we rely on simple split('\n') for height, we MUST ensure no wrap.
+                // Simple hard chop of the string might break ANSI codes.
+                // Safe bet: Assume ANSI adds length but not visual width. 
+                // Getting visual width is hard without strip-ansi. 
+                // Let's just limit description length heavily.
+                // Better: Check visual length estimate or just be conservative.
+                // 2 chars prefix + 15 name + 1 space = 18 chars.
+                // Description space = width - 18.
+                const maxDesc = Math.max(0, width - 20);
+                if (cmd.description && cmd.description.length > maxDesc) {
+                    const truncDesc = cmd.description.substring(0, maxDesc - 3) + '...';
+                    line = `${prefix}${chalk.bold(cmd.name.padEnd(15))} ${chalk.gray(truncDesc)}`;
+                }
                 return idx === this.slashMenuSelectionIndex ? chalk.bgBlackBright(line) : line;
             });
             return bottomLine + '\n' + menuLines.join('\n');
@@ -187,53 +206,54 @@ export class ShellRepl extends EventEmitter {
         }
         // Calculate total rows conservatively
         const totalLen = this.rl.line.length + promptLastLineLen;
-        // Use ceil to ensure we count a partial last row as a full row 
-        // preventing underestimation if wrapping behavior varies 
-        // (but standard 0-indexed count is often floor if full lines, 
-        // we essentially want 'max row index')
-        // If 80 chars, width 80. Fit on row 0. 
-        // If we use ceil(80/80) = 1? No, 80/80 = 1. row index 0.
-        // If 81 chars. 81/80 = 1.x. ceil = 2. row index 1.
-        // So ceil(len/width) - 1 might be max row index?
-        // Let's stick to floor for index matching standard behavior,
-        // but maybe the issue is wide chars? 
-        // Let's add a small buffer if unknown.
         totalRows = Math.floor(totalLen / width);
         const rowsDown = totalRows - currentRow;
         return Math.max(0, rowsDown);
     }
     clearFooter() {
         if (this.lastFooterHeight > 0) {
-            // Save cursor position
-            process.stdout.write('\x1B7');
-            // Move to start of footer area
             const rowsDown = this.getLinesDownToFooter();
-            // Move down safely
-            if (rowsDown > 0)
-                process.stdout.write(`\x1B[${rowsDown}B`);
-            process.stdout.write('\r\n'); // Start of first footer line
-            // Clear lines
-            process.stdout.write('\x1B[0J'); // Clear everything below cursor
+            if (rowsDown > 0) {
+                readline.moveCursor(process.stdout, 0, rowsDown);
+            }
+            // Move down 1 for the gap
+            readline.moveCursor(process.stdout, 0, 1);
+            // Clear
+            readline.clearScreenDown(process.stdout);
             // Restore
-            process.stdout.write('\x1B8');
+            // Move up (rowsDown + 1)
+            readline.moveCursor(process.stdout, 0, -(rowsDown + 1));
+            // Restore Column we were at
+            // Use readline's internal tracking if possible
+            if (this.rl) {
+                const pos = this.rl.getCursorPos();
+                readline.cursorTo(process.stdout, pos.cols);
+            }
             this.lastFooterHeight = 0;
         }
     }
     renderFooter() {
-        // Clear first to avoid artifacts
+        // Clear first (using the new safe method)
         this.clearFooter();
         const footerStr = this.getFooter();
-        // Calculate dynamic height
         const footerLines = footerStr.split('\n');
         this.lastFooterHeight = footerLines.length;
-        process.stdout.write('\x1B7'); // Save
         const rowsDown = this.getLinesDownToFooter();
         // Move to visual end of input
-        if (rowsDown > 0)
-            process.stdout.write(`\x1B[${rowsDown}B`);
-        // Print footer (Force Return to column 0)
-        process.stdout.write('\r\n' + footerStr);
-        process.stdout.write('\x1B8'); // Restore
+        if (rowsDown > 0) {
+            readline.moveCursor(process.stdout, 0, rowsDown);
+        }
+        // Print footer
+        // Use \n to start on new line.
+        process.stdout.write('\n' + footerStr);
+        // Restore cursor
+        const totalUp = rowsDown + footerLines.length;
+        readline.moveCursor(process.stdout, 0, -totalUp);
+        // Restore column
+        if (this.rl) {
+            const pos = this.rl.getCursorPos();
+            readline.cursorTo(process.stdout, pos.cols);
+        }
     }
     pause() {
         this.isPaused = true;
@@ -247,23 +267,25 @@ export class ShellRepl extends EventEmitter {
         if (this.isPaused)
             return;
         // 1. Double Escape Check
+        // 1. ESCAPE HANDLING
         if (key && key.name === 'escape') {
+            // Prioritize: If line has text (e.g. slash command or chat), Clear it.
+            if (this.rl.line.length > 0) {
+                this.rl.write(null, { ctrl: true, name: 'u' }); // Clear line
+                this.slashMenuOpen = false;
+                this.render();
+                return;
+            }
+            // Only check Double Press if line is ALREADY empty (Resetting View)
             const now = Date.now();
             if (now - this.lastEscapeTime < 500) {
-                // Double press detected!
                 console.clear();
-                this.showPrompt(); // Redraw proper prompt after clear
+                this.showPrompt();
                 this.lastEscapeTime = 0;
                 return;
             }
             this.lastEscapeTime = now;
-            // Standard slash menu close
-            if (this.slashMenuOpen) {
-                // Maybe just close? But valid slash input exists.
-                // We don't remove text, just maybe hide menu? 
-                // But logic says: if line starts with /, open = true.
-                // So we can't hide unless we clear line.
-            }
+            return;
         }
         // 2. Navigation in Slash Menu
         if (this.slashMenuOpen && this.filteredCommands.length > 0) {
@@ -281,20 +303,14 @@ export class ShellRepl extends EventEmitter {
                 // Autocomplete selection
                 const selected = this.filteredCommands[this.slashMenuSelectionIndex];
                 if (selected) {
-                    // Update line to full command
-                    // this.rl.line = '/' + selected.name; // This doesn't update internal readline state properly usually
                     this.rl.write(null, { ctrl: true, name: 'u' }); // Clear line
                     this.rl.write('/' + selected.name + ' '); // Write new line
-                    this.slashMenuOpen = false; // Close menu as we probably want arguments now? 
-                    // Or keep open? User might want to change command.
-                    // Usually space implies done with command name.
+                    this.slashMenuOpen = false;
                 }
                 return;
             }
         }
         // 3. Standard Ghost Text Autocomplete
-        // This was previously in the setTimeout, but needs to be outside to react immediately
-        // to keypresses that might trigger ghost text.
         const line = this.rl.line;
         if ((key && (key.name === 'right' || key.name === 'tab')) && this.currentSuggestion) {
             if (this.rl.cursor === this.rl.line.length) {
@@ -309,7 +325,6 @@ export class ShellRepl extends EventEmitter {
             this.render();
         }, 0);
     }
-    // Removed old triggerCommandPalette as it's now inline
     renderGhostText() {
         if (this.rl.cursor < this.rl.line.length)
             return;

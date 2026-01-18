@@ -20,6 +20,7 @@ export class Orchestrator {
     private defaultAgent: BaseAgent | null = null;
     private llmProvider: LLMProvider;
     private mcpManager: McpClientManager;
+    public getMcpManager(): McpClientManager { return this.mcpManager; }
     private agents: Map<string, BaseAgent> = new Map();
     private storage: StorageService;
     private contextEngine: ContextEngine;

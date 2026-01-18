@@ -7,7 +7,7 @@ import inquirer from 'inquirer';
 import { ShellRepl } from './core/repl.js';
 import { Orchestrator } from './core/orchestrator.js';
 import { HistoryManager } from './core/history.js';
-import { CommandRegistry, HelpCommand, ExitCommand, ClearCommand, AgentCommand, OutputStyleCommand, ContextCommand } from './core/commands/index.js';
+import { CommandRegistry, HelpCommand, ExitCommand, ClearCommand, AgentCommand, OutputStyleCommand, ContextCommand, McpCommand } from './core/commands/index.js';
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 import path from 'path';
@@ -51,6 +51,7 @@ program
     commandRegistry.register(new AgentCommand());
     commandRegistry.register(new OutputStyleCommand());
     commandRegistry.register(new ContextCommand());
+    commandRegistry.register(new McpCommand());
     // Permission Handler
     if (!options.dangerouslySkipPermissions) {
         orchestrator.setPermissionHandler(async (name, args) => {

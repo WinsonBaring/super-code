@@ -106,7 +106,7 @@ export class BaseAgent {
             // We can optionally yield a "status" chunk here if we changed the return type to object
             if (this.toolExecutor) {
                 for (const call of finalResult.toolCalls) {
-                    console.log(chalk.blue(`[Agent] Executing tool: ${call.name}`));
+                    console.log(chalk.blue(`[Agent] Executing tool: ${call.name} (ID: ${call.id})`));
                     try {
                         const result = await this.toolExecutor(call.name, call.arguments);
                         this.messages.push({

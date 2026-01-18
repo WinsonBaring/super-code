@@ -14,6 +14,7 @@ export class Orchestrator {
     defaultAgent = null;
     llmProvider;
     mcpManager;
+    getMcpManager() { return this.mcpManager; }
     agents = new Map();
     storage;
     contextEngine;

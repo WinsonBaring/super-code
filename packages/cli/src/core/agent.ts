@@ -126,7 +126,7 @@ export class BaseAgent {
 
             if (this.toolExecutor) {
                 for (const call of finalResult.toolCalls) {
-                    console.log(chalk.blue(`[Agent] Executing tool: ${call.name}`));
+                    console.log(chalk.blue(`[Agent] Executing tool: ${call.name} (ID: ${call.id})`));
                     try {
                         const result = await this.toolExecutor(call.name, call.arguments);
                         this.messages.push({

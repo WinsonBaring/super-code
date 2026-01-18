@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { OpenAI } from 'openai';
+import chalk from 'chalk';
 export class MockLLMProvider {
     async generate(messages, tools) {
         const lastMsg = messages[messages.length - 1];
@@ -169,6 +170,9 @@ export class OpenAIProvider {
             if (delta?.tool_calls) {
                 for (const tc of delta.tool_calls) {
                     const index = tc.index;
+                    // console.log(`[DEBUG] Stream Tool Chunk: Index=${index}, ID=${tc.id}, Name=${tc.function?.name}`);
+                    // Uncommenting and making permanent for debugging
+                    console.log(chalk.gray(`[LLM:Stream] Chunk Index=${index} ID=${tc.id || '(none)'} Name=${tc.function?.name || '(none)'}`));
                     if (!toolCallAccumulator[index]) {
                         toolCallAccumulator[index] = { id: tc.id, name: "", arguments: "" };
                         yield { type: 'tool_start' }; // Notify start (maybe useful for UI spinner)
@@ -185,6 +189,8 @@ export class OpenAIProvider {
         // Process Tools at end
         const toolCalls = Object.values(toolCallAccumulator).map((tc) => {
             try {
+                if (!tc.id)
+                    console.warn("[LLM] Warning: Tool call accumulated without ID!", tc);
                 return {
                     id: tc.id,
                     name: tc.name,

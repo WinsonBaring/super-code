@@ -7,12 +7,15 @@ import chalk from 'chalk';
 
 export class McpClientManager {
     private clients: Map<string, Client> = new Map();
+    private serverLogs: Map<string, string[]> = new Map();
+
+    private configs: Map<string, MCPServerConfig> = new Map();
 
     constructor() { }
 
     public async connectToServer(name: string, config: MCPServerConfig): Promise<void> {
-        console.log(`[MCP] Connecting to server '${name}' via Stdio...`);
-
+        this.configs.set(name, config);
+        // ... rest of connect logic
         // Construct environment variables ensuring string values
         const rawEnv = config.env ? { ...process.env, ...config.env } : process.env;
         const env: Record<string, string> = {};
@@ -25,7 +28,8 @@ export class McpClientManager {
         const transport = new StdioClientTransport({
             command: config.command,
             args: config.args,
-            env: env
+            env: env,
+            stderr: 'pipe'
         });
 
         const client = new Client(
@@ -34,32 +38,76 @@ export class McpClientManager {
                 version: "1.0.0",
             },
             {
-                capabilities: {
-                    // Client capabilities
-                },
+                capabilities: {},
             }
         );
+
+        if (transport.stderr) {
+            transport.stderr.on('data', (data: Buffer) => {
+                const lines = data.toString().split('\n');
+                if (!this.serverLogs.has(name)) {
+                    this.serverLogs.set(name, []);
+                }
+                const logs = this.serverLogs.get(name)!;
+                logs.push(...lines);
+                if (logs.length > 1000) {
+                    this.serverLogs.set(name, logs.slice(-1000));
+                }
+            });
+        }
 
         try {
             await client.connect(transport);
             this.clients.set(name, client);
-            console.log(`[MCP] Connected to '${name}'`);
         } catch (error) {
             console.error(`[MCP] Failed to connect to '${name}':`, error);
         }
     }
 
     public async disconnectAll(): Promise<void> {
-        console.log("[MCP] Disconnecting all servers...");
         for (const [name, client] of this.clients.entries()) {
             try {
                 await client.close();
-                console.log(`[MCP] Disconnected '${name}'`);
             } catch (err) {
                 console.error(`[MCP] Error disconnecting '${name}':`, err);
             }
         }
         this.clients.clear();
+        this.serverLogs.clear();
+    }
+
+    public async disconnect(name: string): Promise<boolean> {
+        const client = this.clients.get(name);
+        if (client) {
+            try {
+                await client.close();
+                this.clients.delete(name);
+                // Keep config? Yes, so we can maybe reconnect later if we want.
+                // But for now 'disconnect' removes connection.
+                // The task implies 'disable'. Disconnected = Disabled for this session.
+                return true;
+            } catch (error) {
+                console.error(`[MCP] Error disconnecting '${name}':`, error);
+                return false;
+            }
+        }
+        return false;
+    }
+
+    public getConnections(): string[] {
+        return Array.from(this.clients.keys());
+    }
+
+    public getAllServerNames(): string[] {
+        return Array.from(this.configs.keys());
+    }
+
+    public getServerConfig(name: string): MCPServerConfig | undefined {
+        return this.configs.get(name);
+    }
+
+    public getServerLogs(name: string): string[] {
+        return this.serverLogs.get(name) || [];
     }
 
     public async listTools(): Promise<ToolDefinition[]> {
