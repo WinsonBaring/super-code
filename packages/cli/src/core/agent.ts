@@ -45,16 +45,9 @@ export class BaseAgent {
     }
 
     public filterTools(allTools: ToolDefinition[]): ToolDefinition[] {
+        // Default to ALL tools if config.tools is undefined OR empty
         if (!this.config.tools || this.config.tools.length === 0) {
-            // If tools array is not defined or empty, decide default policy.
-            // Option A: Allow all tools (backwards compatibility).
-            // Option B: Allow no tools.
-            // Given the requirement is "restriction", and previous default was "all",
-            // let's assume if 'tools' is missing, it means FULL ACCESS (legacy agents).
-            // But if it is an empty array [], it might mean NO TOOLS.
-            // Let's check if 'tools' key exists in config.
-            if (this.config.tools === undefined) return allTools;
-            if (this.config.tools.length === 0) return [];
+            return allTools;
         }
 
         // Filter: Include tools that match names in config.tools

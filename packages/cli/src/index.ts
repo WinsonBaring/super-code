@@ -14,7 +14,8 @@ import {
     ExitCommand,
     ClearCommand,
     AgentCommand,
-    OutputStyleCommand
+    OutputStyleCommand,
+    ContextCommand
 } from './core/commands/index.js';
 
 const require = createRequire(import.meta.url);
@@ -71,6 +72,7 @@ program
         commandRegistry.register(new ClearCommand());
         commandRegistry.register(new AgentCommand());
         commandRegistry.register(new OutputStyleCommand());
+        commandRegistry.register(new ContextCommand());
 
         // Permission Handler
         if (!options.dangerouslySkipPermissions) {
