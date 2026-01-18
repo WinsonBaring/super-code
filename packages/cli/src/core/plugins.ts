@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { Plugin, PluginManifest, Command, Hook, OutputStyle } from './types.js';
@@ -14,8 +15,31 @@ export class PluginRegistry {
     private commands: Map<string, Command> = new Map();
     private outputStyles: Map<string, OutputStyle> = new Map();
 
+    private userStylesDir: string;
+
+    constructor() {
+        const homedir = os.homedir();
+        // Determine user config dir (simulating ~/.super-code/styles)
+        // In real app, might be passed in or calculated centrally, but safe to default here for CLI
+        this.userStylesDir = path.join(homedir, '.super-code', 'styles');
+    }
+
+    async init() {
+        try {
+            await fs.mkdir(this.userStylesDir, { recursive: true });
+        } catch (e) {
+            // ignore
+        }
+    }
+
     async loadPlugins(pluginDirs: string[]): Promise<void> {
+        await this.init();
+
+        // Load User Styles first (or last to override?)
+        await this.loadUserStyles();
+
         console.log(chalk.blue(`[PluginRegistry] Scanning for plugins in: ${pluginDirs.join(', ')}`));
+        // ... rest of method
 
         for (const dir of pluginDirs) {
             try {
@@ -220,6 +244,46 @@ export class PluginRegistry {
 
     getAllOutputStyles(): OutputStyle[] {
         return Array.from(this.outputStyles.values());
+    }
+
+    async saveOutputStyle(style: OutputStyle): Promise<void> {
+        const safeName = style.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
+        const filePath = path.join(this.userStylesDir, `${safeName}.md`);
+
+        const content = `---
+name: ${style.name}
+description: ${style.description}
+---
+
+${style.instructions}
+`;
+        await fs.writeFile(filePath, content, 'utf-8');
+
+        this.outputStyles.set(style.name, style);
+        console.log(chalk.green(`[PluginRegistry] Saved style '${style.name}' to ${filePath}`));
+    }
+
+    private async loadUserStyles() {
+        if (await this.dirExists(this.userStylesDir)) {
+            const files = await fs.readdir(this.userStylesDir);
+            for (const file of files) {
+                if (file.endsWith('.md')) {
+                    try {
+                        const content = await fs.readFile(path.join(this.userStylesDir, file), 'utf-8');
+                        const nameMatch = content.match(/name:\s*(.*)/);
+                        const name = nameMatch ? nameMatch[1].trim() : path.basename(file, '.md');
+                        const descMatch = content.match(/description:\s*(.*)/);
+                        const description = descMatch ? descMatch[1].trim() : '';
+                        const instructions = content.replace(/---[\s\S]*?---/, '').trim();
+
+                        const style: OutputStyle = { name, description, instructions };
+                        this.outputStyles.set(name, style);
+                    } catch (e: any) {
+                        console.warn(chalk.yellow(`[PluginRegistry] Failed to load user style ${file}: ${e.message}`));
+                    }
+                }
+            }
+        }
     }
 
     getAgentConfigs(): string[] {

@@ -4,8 +4,10 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import dotenv from 'dotenv';
 import inquirer from 'inquirer';
+import { ShellRepl } from './core/repl.js';
 import { Orchestrator } from './core/orchestrator.js';
-import { randomUUID } from 'node:crypto';
+import { HistoryManager } from './core/history.js';
+import { CommandRegistry, HelpCommand, ExitCommand, ClearCommand, AgentCommand, OutputStyleCommand } from './core/commands/index.js';
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 import path from 'path';
@@ -39,6 +41,15 @@ program
     }
     const orchestrator = new Orchestrator();
     await orchestrator.init();
+    const historyManager = new HistoryManager();
+    await historyManager.init();
+    const commandRegistry = new CommandRegistry();
+    // Register Commands
+    commandRegistry.register(new HelpCommand(commandRegistry));
+    commandRegistry.register(new ExitCommand());
+    commandRegistry.register(new ClearCommand());
+    commandRegistry.register(new AgentCommand());
+    commandRegistry.register(new OutputStyleCommand());
     // Permission Handler
     if (!options.dangerouslySkipPermissions) {
         orchestrator.setPermissionHandler(async (name, args) => {
@@ -53,152 +64,40 @@ program
             return confirm;
         });
     }
-    console.log(chalk.gray("Type 'exit' or '/exit' to quit. Type '/help' for commands."));
-    while (true) {
-        let userInput = '';
-        try {
-            const answer = await inquirer.prompt([
-                {
-                    type: 'input',
-                    name: 'userInput',
-                    message: 'You:',
-                    prefix: '>',
-                },
-            ]);
-            userInput = answer.userInput;
-        }
-        catch (error) {
-            if (error.constructor.name === 'ExitPromptError' || error.message.includes('SIGINT')) {
-                console.log(chalk.gray('\nGoodbye!'));
-                process.exit(0);
-            }
-            throw error;
-        }
+    console.log(chalk.gray("Type 'exit' or '/exit' to quit. Type '/' for commands."));
+    const repl = new ShellRepl(historyManager, commandRegistry);
+    repl.on('exit', () => {
+        console.log(chalk.gray("Goodbye!"));
+        process.exit(0);
+    });
+    // Command Execution Handler
+    repl.on('command', async (userInput) => {
         const trimmed = userInput.trim();
-        if (!trimmed)
-            continue;
-        // Slash Commands
+        if (!trimmed) {
+            repl.showPrompt();
+            return;
+        }
+        // Interactive Command Logic
         if (trimmed.startsWith('/')) {
-            const [cmdName, ...args] = trimmed.substring(1).split(' ');
-            // Built-in Commands
-            if (cmdName === 'help') {
-                console.log(chalk.bold('\nAvailable Commands:'));
-                console.log('  /help            - Show this help message');
-                console.log('  /clear           - Clear the terminal screen');
-                console.log('  /agents          - List available agents');
-                console.log('  /agent create    - Create a new agent');
-                console.log('  /agent switch    - Switch active agent');
-                console.log('  /output-style    - Switch output style (personality)');
-                console.log('  /exit            - Exit the application');
-                // List Plugin Commands
-                const pluginCmds = orchestrator.pluginRegistry.getAllCommands();
-                if (pluginCmds.length > 0) {
-                    console.log(chalk.bold('\nPlugin Commands:'));
-                    for (const cmd of pluginCmds) {
-                        console.log(`  /${cmd.name.padEnd(16)} - ${cmd.description}`);
-                    }
-                }
-                console.log();
-                continue;
-            }
-            if (cmdName === 'exit') {
-                console.log(chalk.gray("Goodbye!"));
-                process.exit(0);
-            }
-            if (cmdName === 'clear') {
-                console.clear();
-                continue;
-            }
-            if (cmdName === 'agents') {
-                if (!orchestrator.currentProjectId) {
-                    console.log(chalk.yellow("No project active."));
-                    continue;
-                }
+            const parts = trimmed.substring(1).split(' ');
+            const cmdName = parts[0];
+            const args = parts.slice(1);
+            const command = commandRegistry.get(cmdName);
+            if (command) {
                 try {
-                    const agents = await orchestrator.listAgents(orchestrator.currentProjectId);
-                    console.log(chalk.cyan('\nAvailable Agents:'));
-                    agents.forEach(a => console.log(`- ${a.name} (${a.scope})${a.id === 'default' ? ' [Active]' : ''}`));
-                    console.log();
+                    repl.pause(); // Release stdin for inquirer
+                    await command.execute(orchestrator, args);
                 }
-                catch (e) {
-                    console.error(chalk.red("Failed to list agents: " + e.message));
+                catch (err) {
+                    console.error(chalk.red(`Error executing command '${cmdName}': ${err.message}`));
                 }
-                continue;
+                finally {
+                    repl.resume(); // Reclaim stdin
+                    repl.showPrompt();
+                }
+                return;
             }
-            if (cmdName === 'agent') {
-                if (!orchestrator.currentProjectId) {
-                    console.log(chalk.yellow("No project active."));
-                    continue;
-                }
-                const subCmd = args[0];
-                if (subCmd === 'create') {
-                    const agentName = args[1];
-                    if (!agentName) {
-                        console.log(chalk.red("Usage: /agent create <name>"));
-                        continue;
-                    }
-                    const { systemPrompt } = await inquirer.prompt([{
-                            type: 'input',
-                            name: 'systemPrompt',
-                            message: `System Prompt for '${agentName}':`,
-                        }]);
-                    try {
-                        await orchestrator.saveAgent({
-                            id: randomUUID(),
-                            name: agentName,
-                            role: 'assistant',
-                            scope: 'project',
-                            projectId: orchestrator.currentProjectId,
-                            systemPrompt: systemPrompt,
-                            model: 'gemini-1.5-pro'
-                        });
-                        console.log(chalk.green(`Agent '${agentName}' created successfully!`));
-                    }
-                    catch (e) {
-                        console.error(chalk.red("Failed to create agent: " + e.message));
-                    }
-                }
-                else if (subCmd === 'switch') {
-                    const agentName = args[1];
-                    if (!agentName) {
-                        console.log(chalk.red("Usage: /agent switch <name>"));
-                        continue;
-                    }
-                    try {
-                        orchestrator.setActiveAgent(agentName);
-                        console.log(chalk.green(`Switched to agent '${agentName}'`));
-                    }
-                    catch (e) {
-                        console.error(chalk.red("Failed to switch agent: " + e.message));
-                    }
-                }
-                else {
-                    console.log(chalk.red(`Unknown sub-command: ${subCmd}`));
-                }
-                continue;
-            }
-            if (cmdName === 'output-style') {
-                const styleName = args[0];
-                if (!styleName) {
-                    const styles = orchestrator.pluginRegistry.getAllOutputStyles();
-                    console.log(chalk.bold('\nAvailable Output Styles:'));
-                    for (const s of styles) {
-                        console.log(`- ${chalk.cyan(s.name)}: ${s.description}`);
-                    }
-                    console.log('');
-                    continue;
-                }
-                const style = orchestrator.pluginRegistry.getOutputStyle(styleName);
-                if (style) {
-                    console.log(chalk.green(`Switching output style to: ${style.name}`));
-                    await orchestrator.updateCurrentAgentSystemPrompt(style.instructions);
-                }
-                else {
-                    console.log(chalk.red(`Output style '${styleName}' not found.`));
-                }
-                continue;
-            }
-            // Dynamic Plugin Commands
+            // Fallback to check Plugin commands (legacy check)
             const pluginCmd = orchestrator.pluginRegistry.getCommand(cmdName);
             if (pluginCmd) {
                 console.log(chalk.blue(`[Plugin] Executing command: ${cmdName}`));
@@ -215,10 +114,12 @@ program
                 else {
                     console.log(chalk.yellow(`Executable commands not yet implemented for ${pluginCmd.path}`));
                 }
-                continue;
+                repl.showPrompt();
+                return;
             }
-            console.log(chalk.red(`Unknown command: /${cmdName}. Type /help for options.`));
-            continue;
+            console.log(chalk.red(`Unknown command: /${cmdName}. Type /help or / to see options.`));
+            repl.showPrompt();
+            return;
         }
         // Normal Processing
         try {
@@ -232,6 +133,8 @@ program
         catch (error) {
             console.error(chalk.red("Error processing request:"), error);
         }
-    }
+        repl.showPrompt();
+    });
+    repl.start();
 });
 program.parse();

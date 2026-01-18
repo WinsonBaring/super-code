@@ -1,6 +1,7 @@
 import { BaseAgent } from './agent.js';
 import { LLMProvider, MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
 import { StorageService } from './storage.js';
+import chalk from 'chalk';
 import { Session, AgentConfig } from './types.js';
 import { ConfigLoader, AppConfig } from '../config/loader.js';
 import { McpClientManager } from '../mcp/client.js';
@@ -27,6 +28,19 @@ export class Orchestrator {
     public get currentProjectId(): string | null { return this._currentProjectId; }
     private configLoader: ConfigLoader;
     public pluginRegistry: PluginRegistry; // Public for CLI access
+
+    private currentStyle: string | null = null;
+    private previousStyle: string | null = null;
+    public getCurrentStyle(): string | null { return this.currentStyle; }
+    public getPreviousStyle(): string | null { return this.previousStyle; }
+
+    public async setCurrentStyle(name: string, instructions: string) {
+        if (this.currentStyle && this.currentStyle !== name) {
+            this.previousStyle = this.currentStyle;
+        }
+        this.currentStyle = name;
+        await this.updateCurrentAgentSystemPrompt(instructions);
+    }
 
     constructor(configPath?: string) {
         // Select Provider based on Env
@@ -492,5 +506,20 @@ export class Orchestrator {
 
         project.lastAccessedAt = Date.now();
         await this.storage.saveProject(project);
+    }
+
+    async generateText(prompt: string): Promise<string> {
+        const messages: any[] = [{
+            id: randomUUID(),
+            role: 'user' as const,
+            content: prompt
+        }];
+        try {
+            const result = await this.llmProvider.generate(messages);
+            return result.content;
+        } catch (e: any) {
+            console.error(chalk.red(`[Orchestrator] Text generation failed: ${e.message}`));
+            throw e;
+        }
     }
 }

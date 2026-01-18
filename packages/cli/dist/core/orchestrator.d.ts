@@ -12,6 +12,11 @@ export declare class Orchestrator {
     get currentProjectId(): string | null;
     private configLoader;
     pluginRegistry: PluginRegistry;
+    private currentStyle;
+    private previousStyle;
+    getCurrentStyle(): string | null;
+    getPreviousStyle(): string | null;
+    setCurrentStyle(name: string, instructions: string): Promise<void>;
     constructor(configPath?: string);
     init(): Promise<void>;
     private loadPlugins;
@@ -51,4 +56,5 @@ export declare class Orchestrator {
         lastAccessedAt: number;
     }>;
     selectProject(projectId: string): Promise<void>;
+    generateText(prompt: string): Promise<string>;
 }

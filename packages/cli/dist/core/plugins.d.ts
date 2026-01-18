@@ -4,6 +4,9 @@ export declare class PluginRegistry {
     private hooks;
     private commands;
     private outputStyles;
+    private userStylesDir;
+    constructor();
+    init(): Promise<void>;
     loadPlugins(pluginDirs: string[]): Promise<void>;
     private loadPlugin;
     private loadCommands;
@@ -15,6 +18,8 @@ export declare class PluginRegistry {
     getAllCommands(): Command[];
     getOutputStyle(name: string): OutputStyle | undefined;
     getAllOutputStyles(): OutputStyle[];
+    saveOutputStyle(style: OutputStyle): Promise<void>;
+    private loadUserStyles;
     getAgentConfigs(): string[];
     executeHook(event: string, context: any): Promise<boolean>;
     private runShellCommand;

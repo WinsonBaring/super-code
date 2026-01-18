@@ -1,6 +1,6 @@
 {
   "main": "dist/lib.js",
-  "name": "@winson3213/super-code-cli",
+  "name": "@super-code/cli",
   "bin": {
     "super-code": "dist/index.js"
   },
@@ -39,6 +39,7 @@
     "commander": "^14.0.2",
     "dotenv": "^17.2.3",
     "inquirer": "^13.2.0",
+    "inquirer-autocomplete-standalone": "^0.8.1",
     "openai": "^6.16.0",
     "ora": "^9.0.0",
     "yaml": "^2.8.2",

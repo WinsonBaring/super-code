@@ -1,6 +1,7 @@
 import { BaseAgent } from './agent.js';
 import { MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
 import { StorageService } from './storage.js';
+import chalk from 'chalk';
 import { ConfigLoader } from '../config/loader.js';
 import { McpClientManager } from '../mcp/client.js';
 import { ContextEngine } from './context-engine.js';
@@ -21,6 +22,17 @@ export class Orchestrator {
     get currentProjectId() { return this._currentProjectId; }
     configLoader;
     pluginRegistry; // Public for CLI access
+    currentStyle = null;
+    previousStyle = null;
+    getCurrentStyle() { return this.currentStyle; }
+    getPreviousStyle() { return this.previousStyle; }
+    async setCurrentStyle(name, instructions) {
+        if (this.currentStyle && this.currentStyle !== name) {
+            this.previousStyle = this.currentStyle;
+        }
+        this.currentStyle = name;
+        await this.updateCurrentAgentSystemPrompt(instructions);
+    }
     constructor(configPath) {
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;
@@ -442,5 +454,20 @@ export class Orchestrator {
         }
         project.lastAccessedAt = Date.now();
         await this.storage.saveProject(project);
+    }
+    async generateText(prompt) {
+        const messages = [{
+                id: randomUUID(),
+                role: 'user',
+                content: prompt
+            }];
+        try {
+            const result = await this.llmProvider.generate(messages);
+            return result.content;
+        }
+        catch (e) {
+            console.error(chalk.red(`[Orchestrator] Text generation failed: ${e.message}`));
+            throw e;
+        }
     }
 }
