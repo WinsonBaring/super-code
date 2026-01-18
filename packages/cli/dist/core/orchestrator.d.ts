@@ -1,5 +1,5 @@
 import { BaseAgent } from './agent.js';
-import { Session } from './types.js';
+import { Session, ToolDefinition } from './types.js';
 import { PluginRegistry } from './plugins.js';
 export declare class Orchestrator {
     private defaultAgent;
@@ -19,6 +19,7 @@ export declare class Orchestrator {
     getPreviousStyle(): string | null;
     setCurrentStyle(name: string, instructions: string): Promise<void>;
     getActiveAgent(): BaseAgent | null;
+    getAvailableTools(): Promise<ToolDefinition[]>;
     constructor(configPath?: string);
     init(): Promise<void>;
     private loadPlugins;

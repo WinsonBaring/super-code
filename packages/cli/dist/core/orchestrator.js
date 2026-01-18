@@ -36,6 +36,9 @@ export class Orchestrator {
     getActiveAgent() {
         return this.defaultAgent;
     }
+    async getAvailableTools() {
+        return this.mcpManager.listTools();
+    }
     constructor(configPath) {
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;

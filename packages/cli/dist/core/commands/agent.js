@@ -168,6 +168,8 @@ export class AgentCommand {
             }]);
         console.log(chalk.gray("\nGenerating agent configuration..."));
         try {
+            const availableTools = await orchestrator.getAvailableTools();
+            const toolListStr = availableTools.map(t => t.name).join(', ');
             const prompt = `
                 You are an expert agent architect.
                 Create a configuration for an AI agent based on this description: "${description}".
@@ -176,7 +178,7 @@ export class AgentCommand {
                 - name: string (short, unique, kebab-case)
                 - description: string (one line summary)
                 - systemPrompt: string (comprehensive instructions)
-                - recommendedTools: string[] (list of 3-5 tool names that would be useful from: [search_web, read_file, write_to_file, run_command, list_dir, grep_search])
+                - recommendedTools: string[] (list of 3-5 tool names that would be useful from the available tools: [${toolListStr}])
             `;
             const responseText = await orchestrator.generateText(prompt);
             // Extract JSON
@@ -184,6 +186,15 @@ export class AgentCommand {
             if (!jsonMatch)
                 throw new Error("Failed to generate valid JSON");
             const config = JSON.parse(jsonMatch[0]);
+            // Validate and filter tools
+            if (config.recommendedTools && Array.isArray(config.recommendedTools)) {
+                const availableToolNames = new Set(availableTools.map(t => t.name));
+                const invalidTools = config.recommendedTools.filter((t) => !availableToolNames.has(t));
+                if (invalidTools.length > 0) {
+                    console.log(chalk.yellow(`\n⚠️  Warning: AI suggested unknown tools which will be ignored: ${invalidTools.join(', ')}`));
+                    config.recommendedTools = config.recommendedTools.filter((t) => availableToolNames.has(t));
+                }
+            }
             const { confirm } = await inquirer.prompt([{
                     type: 'confirm',
                     name: 'confirm',
@@ -204,7 +215,7 @@ export class AgentCommand {
                     scope: scope,
                     projectId: projectId,
                     systemPrompt: config.systemPrompt,
-                    tools: config.recommendedTools, // TODO: Validate against actual available tools
+                    tools: config.recommendedTools,
                     modelConfig: { implementationModel: 'gemini-1.5-pro' }, // Default
                     createdAt: Date.now(),
                     updatedAt: Date.now()

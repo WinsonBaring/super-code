@@ -2,7 +2,7 @@ import { BaseAgent } from './agent.js';
 import { LLMProvider, MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
 import { StorageService } from './storage.js';
 import chalk from 'chalk';
-import { Session, AgentConfig } from './types.js';
+import { Session, AgentConfig, ToolDefinition } from './types.js';
 import { ConfigLoader, AppConfig } from '../config/loader.js';
 import { McpClientManager } from '../mcp/client.js';
 import { ContextEngine } from './context-engine.js';
@@ -44,6 +44,10 @@ export class Orchestrator {
 
     public getActiveAgent(): BaseAgent | null {
         return this.defaultAgent;
+    }
+
+    public async getAvailableTools(): Promise<ToolDefinition[]> {
+        return this.mcpManager.listTools();
     }
 
     constructor(configPath?: string) {
@@ -279,7 +283,7 @@ export class Orchestrator {
         return response;
     }
 
-    public async *handleInputStream(input: string, attachments: import('./types.js').Attachment[] = []): AsyncGenerator<string, string, void> {
+    public async * handleInputStream(input: string, attachments: import('./types.js').Attachment[] = []): AsyncGenerator<string, string, void> {
         if (!this.currentSessionId) {
             await this.ensureProjectAndSession();
         }
