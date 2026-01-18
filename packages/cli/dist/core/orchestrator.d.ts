@@ -1,3 +1,4 @@
+import { BaseAgent } from './agent.js';
 import { Session } from './types.js';
 import { PluginRegistry } from './plugins.js';
 export declare class Orchestrator {
@@ -17,13 +18,14 @@ export declare class Orchestrator {
     getCurrentStyle(): string | null;
     getPreviousStyle(): string | null;
     setCurrentStyle(name: string, instructions: string): Promise<void>;
+    getActiveAgent(): BaseAgent | null;
     constructor(configPath?: string);
     init(): Promise<void>;
     private loadPlugins;
     private permissionHandler;
     setPermissionHandler(handler: (name: string, args: any) => Promise<boolean>): void;
     private reloadConfig;
-    setActiveAgent(agentKey: string): void;
+    setActiveAgent(agentKey: string): Promise<void>;
     handleInput(input: string, attachments?: import('./types.js').Attachment[]): Promise<string>;
     handleInputStream(input: string, attachments?: import('./types.js').Attachment[]): AsyncGenerator<string, string, void>;
     private ensureProjectAndSession;

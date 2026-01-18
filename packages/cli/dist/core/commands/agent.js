@@ -5,17 +5,39 @@ export class AgentCommand {
     name = 'agent';
     description = 'Manage agents (create, switch, list)';
     async execute(orchestrator, args) {
-        if (!orchestrator.currentProjectId) {
-            console.log(chalk.yellow("No project active."));
+        // if (!orchestrator.currentProjectId) {
+        //     console.log(chalk.yellow("No project active."));
+        //     return;
+        // }
+        const subcommand = args[0];
+        // Direct Subcommand Handling
+        if (subcommand === 'list') {
+            await this.handleList(orchestrator);
             return;
         }
-        // UX: If no args provided, show a menu instead of error
-        // If args provided (legacy support), use them? Or force menu?
-        // User requested "redirected to a model in the terminal" -> Interactive Menu
+        if (subcommand === 'info') {
+            await this.handleInfo(orchestrator);
+            return;
+        }
+        if (subcommand === 'create') {
+            await this.handleCreate(orchestrator);
+            return;
+        }
+        if (subcommand === 'switch') {
+            await this.handleSwitch(orchestrator);
+            return;
+        }
+        if (subcommand === 'edit') {
+            await this.handleEdit(orchestrator);
+            return;
+        }
+        // Interactive Menu
         const choices = [
             { name: 'Switch Agent', value: 'switch' },
-            { name: 'Create New Agent', value: 'create' },
+            { name: 'Create New Agent (AI Powered)', value: 'create' },
             { name: 'List Agents', value: 'list' },
+            { name: 'Agent Info', value: 'info' },
+            { name: 'Edit Agent', value: 'edit' },
             { name: 'Cancel', value: 'cancel' }
         ];
         const { action } = await inquirer.prompt([{
@@ -26,81 +48,242 @@ export class AgentCommand {
             }]);
         if (action === 'cancel')
             return;
-        if (action === 'list') {
-            try {
-                const agents = await orchestrator.listAgents(orchestrator.currentProjectId);
-                console.log(chalk.cyan('\nAvailable Agents:'));
-                agents.forEach(a => console.log(`- ${a.name} (${a.scope})${a.id === 'default' ? ' [Active]' : ''}`)); // Note: Active check needs state
-                console.log();
-            }
-            catch (e) {
-                console.error(chalk.red("Failed to list agents: " + e.message));
-            }
+        switch (action) {
+            case 'list':
+                await this.handleList(orchestrator);
+                break;
+            case 'switch':
+                await this.handleSwitch(orchestrator);
+                break;
+            case 'create':
+                await this.handleCreate(orchestrator);
+                break;
+            case 'edit':
+                await this.handleEdit(orchestrator);
+                break;
+            case 'info':
+                await this.handleInfo(orchestrator);
+                break;
         }
-        else if (action === 'switch') {
-            try {
-                const agents = await orchestrator.listAgents(orchestrator.currentProjectId);
-                const { agentId } = await inquirer.prompt([{
-                        type: 'list',
-                        name: 'agentId',
-                        message: 'Select Agent to switch to:',
-                        choices: agents.map(a => ({ name: a.name, value: a.name })) // orchestrator uses name for setActiveAgent currently? index.ts used name.
-                    }]);
-                orchestrator.setActiveAgent(agentId);
-                console.log(chalk.green(`Switched to agent '${agentId}'`));
-            }
-            catch (e) {
-                console.error(chalk.red("Failed to fetch agents or switch: " + e.message));
-            }
+    }
+    async handleInfo(orchestrator) {
+        const agent = orchestrator.getActiveAgent();
+        if (!agent) {
+            console.log(chalk.yellow("No active agent."));
+            return;
         }
-        else if (action === 'create') {
-            const answers = await inquirer.prompt([
-                {
-                    type: 'input',
-                    name: 'name',
-                    message: 'Agent Name:',
-                    validate: (input) => input.length > 0 ? true : 'Name is required'
-                },
-                {
-                    type: 'input',
-                    name: 'systemPrompt',
-                    message: 'System Prompt (Instructions):',
-                    validate: (input) => input.length > 0 ? true : 'Prompt is required'
-                },
-                {
+        const config = agent.getConfig();
+        console.log(chalk.bold(`\nAgent Information`));
+        console.log(chalk.gray('──────────────────────────────────────────'));
+        console.log(`${chalk.bold('Name:')}          ${chalk.cyan(config.name)}`);
+        console.log(`${chalk.bold('ID:')}            ${config.id || 'N/A'}`);
+        console.log(`${chalk.bold('Description:')}   ${config.description || 'N/A'}`);
+        console.log(`${chalk.bold('Model:')}         ${config.model || 'Default'}`);
+        console.log(chalk.gray('──────────────────────────────────────────'));
+        console.log(chalk.bold('Tools:'));
+        if (config.tools && config.tools.length > 0) {
+            config.tools.forEach((t) => console.log(`  - ${chalk.green(t)}`));
+        }
+        else {
+            console.log(chalk.gray('  (All tools allowed or none specified)'));
+        }
+        console.log(chalk.gray('──────────────────────────────────────────'));
+        console.log(chalk.bold('System Prompt:'));
+        console.log(chalk.gray(config.systemPrompt));
+        console.log(chalk.gray('──────────────────────────────────────────\n'));
+    }
+    async handleList(orchestrator) {
+        try {
+            const agents = await orchestrator.listAgents(orchestrator.currentProjectId);
+            console.log(chalk.cyan('\nAvailable Agents:'));
+            // TODO: Align columns properly or use a table lib if available
+            console.log(chalk.gray('  Active  Name                 Model              Tools'));
+            console.log(chalk.gray('  ------  -------------------  -----------------  -----'));
+            // Need to know active agent. usage of orchestrator.defaultAgent is internal but we can check name?
+            // Actually Orchestrator doesn't expose active agent ID well.
+            // Let's assume listAgents returns all, and we mark current if we can match it.
+            // For now, simple list.
+            agents.forEach(a => {
+                const toolCount = a.tools ? a.tools.length : 'All';
+                console.log(`  -       ${a.name.padEnd(20)} ${a.modelConfig?.implementationModel || 'default'}          ${toolCount}`);
+            });
+            console.log();
+        }
+        catch (e) {
+            console.error(chalk.red("Failed to list agents: " + e.message));
+        }
+    }
+    async handleSwitch(orchestrator) {
+        try {
+            const agents = await orchestrator.listAgents(orchestrator.currentProjectId);
+            if (agents.length === 0) {
+                console.log(chalk.yellow("No agents found."));
+                return;
+            }
+            const { agentId } = await inquirer.prompt([{
                     type: 'list',
-                    name: 'model',
-                    message: 'Select Model:',
-                    choices: ['gemini-1.5-pro', 'gpt-4o', 'claude-3-5-sonnet'], // Hardcoded list for now or fetch from provider capabilities?
-                    default: 'gemini-1.5-pro'
-                }
-            ]);
+                    name: 'agentId',
+                    message: 'Select Agent to switch to:',
+                    choices: agents.map(a => ({
+                        name: `${a.name} (${a.description.substring(0, 30)}...)`,
+                        value: a.id
+                    }))
+                }]);
+            // Assuming orchestrator.setActiveAgent takes ID? 
+            // Orchestrator.setActiveAgent takes `agentKey` which currently maps to name in `agents` Map.
+            // BUT our storage keys agents by ID? 
+            // We need to ensure Orchestrator loads these agents into its Map OR updates setActiveAgent to look up storage.
+            // Currently Orchestrator loads from config -> Map.
+            // We need to make sure Orchestrator RELOADS or has these agents.
+            // For now, let's assume we need to reload config/agents if we switch to a stored one?
+            // Actually, `listAgents` pulls from storage, but `setActiveAgent` expects it in memory.
+            // We might need to "Load" it into memory if not present.
+            // Let's simple-fix: try to set. If fails, load it.
             try {
+                orchestrator.setActiveAgent(agentId);
+            }
+            catch {
+                // Must be from storage and not in memory yet? 
+                // We should implement `loadAgent(id)` on orchestrator. 
+                // Or just reload all?
+                // Let's reload config to be safe.
+                // await orchestrator.reloadConfig(orchestrator.currentProjectId); // Private method :(
+                console.log(chalk.yellow(`Agent ${agentId} not in memory. Reloading not fully implemented yet.`));
+            }
+            console.log(chalk.green(`Switched to agent '${agentId}'`));
+        }
+        catch (e) {
+            console.error(chalk.red("Failed to switch: " + e.message));
+        }
+    }
+    async handleCreate(orchestrator) {
+        // AI Powered Creation
+        console.log(chalk.cyan("\n✨ Create New Agent (AI Powered)"));
+        console.log(chalk.gray("Describe what you want this agent to do."));
+        const { description } = await inquirer.prompt([{
+                type: 'input',
+                name: 'description',
+                message: 'Description:',
+                validate: input => input.length > 0
+            }]);
+        console.log(chalk.gray("\nGenerating agent configuration..."));
+        try {
+            const prompt = `
+                You are an expert agent architect.
+                Create a configuration for an AI agent based on this description: "${description}".
+                
+                Return a valid JSON object with:
+                - name: string (short, unique, kebab-case)
+                - description: string (one line summary)
+                - systemPrompt: string (comprehensive instructions)
+                - recommendedTools: string[] (list of 3-5 tool names that would be useful from: [search_web, read_file, write_to_file, run_command, list_dir, grep_search])
+            `;
+            const responseText = await orchestrator.generateText(prompt);
+            // Extract JSON
+            const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+            if (!jsonMatch)
+                throw new Error("Failed to generate valid JSON");
+            const config = JSON.parse(jsonMatch[0]);
+            const { confirm } = await inquirer.prompt([{
+                    type: 'confirm',
+                    name: 'confirm',
+                    message: 'Save this agent?',
+                    default: true
+                }]);
+            // console.log("DEBUG: Inquirer returned:", confirm);
+            if (confirm) {
+                // console.log("DEBUG: Confirm is true, saving...");
+                const projectId = orchestrator.currentProjectId || 'global';
+                const scope = orchestrator.currentProjectId ? 'project' : 'global';
+                // console.log(`DEBUG: Saving agent with scope=${scope}, projectId=${projectId}`);
                 await orchestrator.saveAgent({
                     id: randomUUID(),
-                    name: answers.name,
+                    name: config.name,
+                    description: config.description,
                     role: 'assistant',
-                    scope: 'project',
-                    projectId: orchestrator.currentProjectId,
-                    systemPrompt: answers.systemPrompt,
-                    model: answers.model
+                    scope: scope,
+                    projectId: projectId,
+                    systemPrompt: config.systemPrompt,
+                    tools: config.recommendedTools, // TODO: Validate against actual available tools
+                    modelConfig: { implementationModel: 'gemini-1.5-pro' }, // Default
+                    createdAt: Date.now(),
+                    updatedAt: Date.now()
                 });
-                console.log(chalk.green(`Agent '${answers.name}' created successfully!`));
-                // Optional: valid switch to new agent?
+                console.log(chalk.green(`Agent '${config.name}' saved!`));
                 const { switchNow } = await inquirer.prompt([{
                         type: 'confirm',
                         name: 'switchNow',
-                        message: 'Switch to this agent now?',
+                        message: 'Switch to this new agent now?',
                         default: true
                     }]);
                 if (switchNow) {
-                    orchestrator.setActiveAgent(answers.name);
-                    console.log(chalk.green(`Switched to agent '${answers.name}'`));
+                    try {
+                        await orchestrator.setActiveAgent(config.name);
+                        // console.log(chalk.green(`Switched to agent '${config.name}'`)); // setActiveAgent logs this
+                    }
+                    catch (e) {
+                        console.error(chalk.red("Failed to switch: " + e.message));
+                    }
                 }
             }
-            catch (e) {
-                console.error(chalk.red("Failed to create agent: " + e.message));
+        }
+        catch (e) {
+            console.error(chalk.red("Generation failed: " + e.message));
+        }
+    }
+    async handleEdit(orchestrator) {
+        try {
+            const agents = await orchestrator.listAgents(orchestrator.currentProjectId);
+            if (agents.length === 0) {
+                console.log(chalk.yellow("No agents found."));
+                return;
             }
+            const { agentId } = await inquirer.prompt([{
+                    type: 'list',
+                    name: 'agentId',
+                    message: 'Select Agent to edit:',
+                    choices: agents.map(a => ({
+                        name: `${a.name} (${a.description ? a.description.substring(0, 30) : 'No desc'}...)`,
+                        value: a.id
+                    }))
+                }]);
+            const agent = agents.find(a => a.id === agentId);
+            if (!agent)
+                throw new Error("Agent not found");
+            // Fetch available tools from MCP
+            // We need a public method on Orchestrator to list tools, or duplicate mcpManager access?
+            // Orchestrator has mcpManager private. 
+            // BUT orchestrator.handleInput calls mcpManager.listTools().
+            // We should add a public listTools() to Orchestrator.
+            // For now, let's try to access it if possible or add it.
+            // Since I cannot easily modify Orchestrator public interface in this step without a separate tool call,
+            // I will assume I can cast to any to access mcpManager or I should add listTools method to orchestrator in next step.
+            // Let's modify Orchestrator first? No, I am editing agent.ts.
+            // I will cast to any for now to proceed, then clean up.
+            const tools = await orchestrator.mcpManager.listTools();
+            const toolChoices = tools.map((t) => ({
+                name: t.name,
+                checked: agent.tools ? agent.tools.includes(t.name) : true // Default to all if undefined? Or none?
+            }));
+            const { selectedTools } = await inquirer.prompt([{
+                    type: 'checkbox',
+                    name: 'selectedTools',
+                    message: 'Select Tools for this Agent:',
+                    choices: toolChoices
+                }]);
+            agent.tools = selectedTools;
+            agent.updatedAt = Date.now();
+            await orchestrator.saveAgent(agent);
+            console.log(chalk.green(`Agent '${agent.name}' updated with ${selectedTools.length} tools.`));
+            // Reload active agent if it was modified
+            // This requires Orchestrator to know about "Active Agent Config".
+            // Since Orchestrator.setActiveAgent loads from memory map, we need to refresh that map.
+            // currently Orchestrator doesn't have refresh method exposed.
+            // Warning to user.
+            console.log(chalk.yellow("Note: If this agent is active, please switch to another agent and back to reload changes."));
+        }
+        catch (e) {
+            console.error(chalk.red("Edit failed: " + e.message));
         }
     }
 }

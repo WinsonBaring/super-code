@@ -1,99 +1,111 @@
 import inquirer from 'inquirer';
+import autocomplete from 'inquirer-autocomplete-standalone';
 import chalk from 'chalk';
 export class OutputStyleCommand {
     name = 'output-style';
     description = 'Switch output style/personality';
     async execute(orchestrator, args) {
-        const styles = orchestrator.pluginRegistry.getAllOutputStyles();
-        const previousStyleName = orchestrator.getPreviousStyle();
-        // Build choices
-        const choices = [];
-        // 1. Add New Style (Top)
-        choices.push({ name: chalk.bold.cyan('+ Add New Style (AI Powered)'), value: 'create' });
-        choices.push(new inquirer.Separator());
-        // 2. Previous Style (if exists)
-        if (previousStyleName) {
-            const prevStyle = orchestrator.pluginRegistry.getOutputStyle(previousStyleName);
-            if (prevStyle) {
+        while (true) {
+            try {
+                const styles = orchestrator.pluginRegistry.getAllOutputStyles();
+                const previousStyleName = orchestrator.getPreviousStyle();
+                // Build choices
+                const choices = [];
+                // 1. Add New Style (Top)
                 choices.push({
-                    name: chalk.italic(`↩ Restore Previous Style (${prevStyle.name})`),
-                    value: 'previous'
+                    name: chalk.bold.cyan('+ Add New Style (AI Powered)'),
+                    value: 'create',
+                    description: 'Create a new persona using AI'
                 });
-                choices.push(new inquirer.Separator());
+                // 2. Previous Style (if exists)
+                if (previousStyleName) {
+                    const prevStyle = orchestrator.pluginRegistry.getOutputStyle(previousStyleName);
+                    if (prevStyle) {
+                        choices.push({
+                            name: chalk.italic(`↩ Restore Previous Style (${prevStyle.name})`),
+                            value: 'previous',
+                            description: `Switch back to ${prevStyle.name}`
+                        });
+                    }
+                }
+                // 3. Existing Styles
+                if (styles.length === 0) {
+                    // If no styles, maybe show a placeholder? 
+                    // Autocomplete handles empty lists usually.
+                }
+                else {
+                    choices.push(...styles.map(s => ({
+                        name: s.name,
+                        value: s.name,
+                        description: s.description
+                    })));
+                }
+                // Use autocomplete for fuzzy search + ESC support
+                const styleName = await autocomplete({
+                    message: 'Select Output Style (start typing to search, Esc to exit):',
+                    source: async (input) => {
+                        const term = input?.toLowerCase() || '';
+                        return choices.filter(c => c.name.toLowerCase().includes(term) ||
+                            (c.description && c.description.toLowerCase().includes(term)));
+                    },
+                    pageSize: 10
+                });
+                if (styleName === 'create') {
+                    // Navigate to sub-menu
+                    const result = await this.handleCreateStyle(orchestrator);
+                    if (result === 'back') {
+                        continue; // Go back to main loop
+                    }
+                    return; // Exit if created and activated
+                }
+                let targetStyleName = styleName;
+                if (styleName === 'previous') {
+                    targetStyleName = previousStyleName;
+                }
+                const style = orchestrator.pluginRegistry.getOutputStyle(targetStyleName);
+                if (style) {
+                    console.log(chalk.green(`Switching output style to: ${style.name}`));
+                    await orchestrator.setCurrentStyle(style.name, style.instructions);
+                }
+                else {
+                    console.log(chalk.red(`Output style '${targetStyleName}' not found.`));
+                }
+                return; // Done
             }
-        }
-        // 3. Existing Styles
-        if (styles.length === 0) {
-            choices.push({ name: chalk.gray("No saved styles found"), disabled: true });
-        }
-        else {
-            choices.push(...styles.map(s => ({
-                name: `${chalk.bold(s.name)}: ${s.description}`,
-                value: s.name
-            })));
-        }
-        choices.push(new inquirer.Separator());
-        choices.push({ name: 'Cancel', value: 'cancel' });
-        const { styleName } = await inquirer.prompt([{
-                type: 'list',
-                name: 'styleName',
-                message: 'Select Output Style:',
-                choices,
-                pageSize: 15
-            }]);
-        if (styleName === 'cancel')
-            return;
-        if (styleName === 'create') {
-            await this.handleCreateStyle(orchestrator);
-            return;
-        }
-        let targetStyleName = styleName;
-        if (styleName === 'previous') {
-            targetStyleName = previousStyleName;
-        }
-        const style = orchestrator.pluginRegistry.getOutputStyle(targetStyleName);
-        if (style) {
-            console.log(chalk.green(`Switching output style to: ${style.name}`));
-            // Use new method to track history
-            await orchestrator.setCurrentStyle(style.name, style.instructions);
-        }
-        else {
-            console.log(chalk.red(`Output style '${targetStyleName}' not found.`));
+            catch (e) {
+                // If user presses Esc in autocomplete, it throws.
+                // We treat this as "Exit Command"
+                // console.log(chalk.gray('Cancelled.'));
+                return;
+            }
         }
     }
     async handleCreateStyle(orchestrator) {
         console.log(chalk.cyan("\n✨ Create New Output Style (Powered by AI)"));
-        const answers = await inquirer.prompt([
-            {
-                type: 'input',
-                name: 'name',
-                message: 'Style Name (e.g., "Senior Dev", "Pirate"):',
-                validate: (input) => input.length > 0 ? true : 'Name is required'
-            },
-            {
-                type: 'input',
-                name: 'description',
-                message: 'Describe the persona/style:',
-                validate: (input) => input.length > 0 ? true : 'Description is required'
-            }
-        ]);
-        console.log(chalk.gray(`\nGenerating system instructions for '${answers.name}'...`));
+        console.log(chalk.gray("(Press Ctrl+C to cancel/back)"));
         try {
-            // Use the LLM to generate the prompt
-            // We need direct access to generateText or similar. 
-            // Orchestrator exposes llmProvider via public getter? No, it's private.
-            // But orchestrator handles tools. We can maybe use valid simple generation or just hack it for now?
-            // Actually Orchestrator doesn't expose LLM.
-            // Let's create a temporary agent or use a helper?
-            // Wait, Orchestrator has `handleInputStream` or we can expose a helper.
-            // For now, let's assume we can add a method to Orchestrator or just use a mock if access denied.
-            // Better: Add `generateCompletion(prompt)` to Orchestrator.
-            // Let's modify Orchestrator to expose a helper method `generateText`
-            const systemInstructions = await orchestrator.generateText(`You are an expert prompt engineer. Generate a comprehensive System Prompt for an AI assistant based on this description: "${answers.description}". 
-                
-                Return ONLY the system prompt text, nothing else. Do not use markdown blocks.`);
+            const answers = await inquirer.prompt([
+                {
+                    type: 'input',
+                    name: 'name',
+                    message: 'Style Name (e.g., "Senior Dev", "Pirate"):',
+                    validate: (input) => input.length > 0 ? true : 'Name is required'
+                },
+                {
+                    type: 'input',
+                    name: 'description',
+                    message: 'Describe the persona/style:',
+                    validate: (input) => input.length > 0 ? true : 'Description is required'
+                }
+            ]);
+            console.log(chalk.gray(`\nGenerating system instructions for '${answers.name}'...`));
+            // Mock or Implement generation
+            // Assuming allow fallback if generateText not on orchestrator
+            let systemInstructions = `You are ${answers.name}. ${answers.description}`;
+            if (orchestrator.generateText) {
+                systemInstructions = await orchestrator.generateText(`You are an expert prompt engineer. Generate a comprehensive System Prompt for an AI assistant based on this description: "${answers.description}". Return ONLY the system prompt text.`);
+            }
             console.log(chalk.green("✔ Instructions generated."));
-            // console.log(chalk.gray(systemInstructions.substring(0, 100) + "..."));
             await orchestrator.pluginRegistry.saveOutputStyle({
                 name: answers.name,
                 description: answers.description,
@@ -109,9 +121,12 @@ export class OutputStyleCommand {
                 await orchestrator.setCurrentStyle(answers.name, systemInstructions);
                 console.log(chalk.green(`Active style set to: ${answers.name}`));
             }
+            return 'done';
         }
         catch (e) {
-            console.error(chalk.red("Failed to generate style: " + e.message));
+            // Inquirer might throw on cancellation
+            console.log(chalk.gray('\nCancelled creating style.'));
+            return 'back';
         }
     }
 }

@@ -18,6 +18,9 @@ export class BaseAgent {
             });
         }
     }
+    getConfig() {
+        return this.config;
+    }
     updateSystemPrompt(newPrompt) {
         const systemMsgIndex = this.messages.findIndex(m => m.role === 'system');
         if (systemMsgIndex !== -1) {
@@ -32,6 +35,15 @@ export class BaseAgent {
         }
         // Also update config for persistence if needed
         this.config.systemPrompt = newPrompt;
+    }
+    filterTools(allTools) {
+        // Default to ALL tools if config.tools is undefined OR empty
+        if (!this.config.tools || this.config.tools.length === 0) {
+            return allTools;
+        }
+        // Filter: Include tools that match names in config.tools
+        // Could support glob patterns later, for now exact match.
+        return allTools.filter(t => this.config.tools.includes(t.name));
     }
     getLastMessageId() {
         return this.messages.length > 0 ? this.messages[this.messages.length - 1].id : null;

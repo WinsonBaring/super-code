@@ -27,6 +27,21 @@ export class AgentCommand implements Command {
             return;
         }
 
+        if (subcommand === 'create') {
+            await this.handleCreate(orchestrator);
+            return;
+        }
+
+        if (subcommand === 'switch') {
+            await this.handleSwitch(orchestrator);
+            return;
+        }
+
+        if (subcommand === 'edit') {
+            await this.handleEdit(orchestrator);
+            return;
+        }
+
         // Interactive Menu
         const choices = [
             { name: 'Switch Agent', value: 'switch' },
@@ -195,11 +210,6 @@ export class AgentCommand implements Command {
 
             const config = JSON.parse(jsonMatch[0]);
 
-            console.log(chalk.green("✔ Configuration generated:"));
-            console.log(`  Name: ${config.name}`);
-            console.log(`  Desc: ${config.description}`);
-            console.log(`  Tools: ${config.recommendedTools.join(', ')}`);
-
             const { confirm } = await inquirer.prompt([{
                 type: 'confirm',
                 name: 'confirm',
@@ -207,14 +217,22 @@ export class AgentCommand implements Command {
                 default: true
             }]);
 
+            // console.log("DEBUG: Inquirer returned:", confirm);
+
             if (confirm) {
+                // console.log("DEBUG: Confirm is true, saving...");
+                const projectId = orchestrator.currentProjectId || 'global';
+                const scope = orchestrator.currentProjectId ? 'project' : 'global';
+
+                // console.log(`DEBUG: Saving agent with scope=${scope}, projectId=${projectId}`);
+
                 await orchestrator.saveAgent({
                     id: randomUUID(),
                     name: config.name,
                     description: config.description,
                     role: 'assistant',
-                    scope: 'project',
-                    projectId: orchestrator.currentProjectId!,
+                    scope: scope,
+                    projectId: projectId,
                     systemPrompt: config.systemPrompt,
                     tools: config.recommendedTools, // TODO: Validate against actual available tools
                     modelConfig: { implementationModel: 'gemini-1.5-pro' }, // Default
@@ -222,6 +240,22 @@ export class AgentCommand implements Command {
                     updatedAt: Date.now()
                 });
                 console.log(chalk.green(`Agent '${config.name}' saved!`));
+
+                const { switchNow } = await inquirer.prompt([{
+                    type: 'confirm',
+                    name: 'switchNow',
+                    message: 'Switch to this new agent now?',
+                    default: true
+                }]);
+
+                if (switchNow) {
+                    try {
+                        await orchestrator.setActiveAgent(config.name);
+                        // console.log(chalk.green(`Switched to agent '${config.name}'`)); // setActiveAgent logs this
+                    } catch (e: any) {
+                        console.error(chalk.red("Failed to switch: " + e.message));
+                    }
+                }
             }
 
         } catch (e: any) {

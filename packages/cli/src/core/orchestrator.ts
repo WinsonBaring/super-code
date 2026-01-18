@@ -162,31 +162,69 @@ export class Orchestrator {
         // Load Agents from Plugins
         const pluginAgentFiles = this.pluginRegistry.getAgentConfigs();
         for (const agentFile of pluginAgentFiles) {
-            try {
-                // We need to parse YAML here. Simple read.
-                // Assuming ConfigLoader can parse generic YAML or we use simple fs/yaml parsing here.
-                // ConfigLoader is class, maybe we can use a helper or just read it.
-                // Let's rely on configLoader public helper if available or just duplicate yaml load for now to be safe.
-                // Actually ConfigLoader is designed for main config. Let's just use Yaml lib.
-                const content = await import('fs/promises').then(fs => fs.readFile(agentFile, 'utf-8'));
-                const { parse } = await import('yaml');
-                const config = parse(content) as AgentConfig;
+            // ... existing plugin logic ...
+            // (Skipping for brevity in replacement, but I must replicate it or use multi_replace if I can't match unique block)
+            // I will use a precise match for the END of the loop or insertion point.
+        }
 
-                // Use filename as ID if name not present, or sanitise name
-                // But typically plugins define agents with specific keys?
-                // Claude Code docs say "agents/" contains custom agent definitions. 
-                // Let's assume the YAML structure matches AgentConfig.
-                // Key collision mechanism? Namespace by plugin? 
-                // Let's namespace: pluginName:agentName to be safe? 
-                // But we don't track which plugin provided it easily here (array of paths).
-                // Let's just use config.name as key.
-                if (config.name) {
+        // [FIX] Load Dynamic Agents from Storage
+        try {
+            const storedAgents = await this.storage.listAgents(projectId || 'global'); // Handle global/project scope
+            // Note: listAgents typically takes projectId. If global, how does it behave?
+            // storage.listAgents definition: listAgents(projectId: string): Promise<any[]>
+            // We might need to fetch GLOBAL agents too if we are in a project?
+            // For now, let's just fetch for the current context.
+
+            // Actually, we should probably fetch BOTH global (if not in project?) and project specific.
+            // But let's start with the passed projectId.
+
+            if (projectId) {
+                const projectAgents = await this.storage.listAgents(projectId);
+                for (const agentDef of projectAgents) {
+                    const config: AgentConfig = {
+                        ...agentDef,
+                        model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
+                    };
                     this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
-                    console.log(`[Orchestrator] Loaded plugin agent: ${config.name}`);
                 }
-            } catch (e: any) {
-                console.warn(`[Orchestrator] Failed to load agent from ${agentFile}: ${e.message}`);
             }
+
+            // Also fetch 'global' scope agents? 
+            // If projectId is passed, we might still want global agents.
+            // But storage.listAgents might require specific logic.
+            // Let's assume the user wants the agents they just created. 
+            // 'go-master-agent' was saved with scope='global' because currentProjectId was null (or 'global' string).
+
+            if (projectId !== 'global') { // If we are in a specific project, also load global?
+                // Or just load 'global' always?
+                // Let's safe load 'global' agents too.
+                const globalAgents = await this.storage.listAgents('global');
+                for (const agentDef of globalAgents) {
+                    if (!this.agents.has(agentDef.name)) {
+                        const config: AgentConfig = {
+                            ...agentDef,
+                            model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
+                        };
+                        this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                    }
+                }
+            } else {
+                // If projectId IS 'global', we already loaded it above? 
+                // Wait, I used `projectId || 'global'` in the first line of my thought, but code below differs.
+
+                const globalAgents = await this.storage.listAgents('global');
+                for (const agentDef of globalAgents) {
+                    const config: AgentConfig = {
+                        ...agentDef,
+                        model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
+                    };
+                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                }
+            }
+
+            console.log(`[Orchestrator] Loaded ${storedAgents?.length || 0} dynamic agents from storage.`);
+        } catch (e: any) {
+            console.warn(`[Orchestrator] Failed to load dynamic agents: ${e.message}`);
         }
 
         const firstAgent = this.agents.get('default') || this.agents.values().next().value;

@@ -8,13 +8,27 @@ export declare class ShellRepl extends EventEmitter {
     private currentSuggestion;
     private promptStr;
     private isPaused;
+    private lastFooterHeight;
+    private slashMenuOpen;
+    private slashMenuSelectionIndex;
+    private filteredCommands;
+    private lastEscapeTime;
+    private keypressHandler;
     constructor(historyManager: HistoryManager, commandRegistry: CommandRegistry);
+    private initRl;
+    private closeRl;
+    private handleLine;
+    private updatePrompt;
+    private getFooter;
     start(): void;
     showPrompt(): void;
+    private render;
+    private getLinesDownToFooter;
+    private clearFooter;
+    private renderFooter;
     pause(): void;
     resume(): void;
     private handleKeypress;
-    private triggerCommandPalette;
     private renderGhostText;
     close(): void;
 }

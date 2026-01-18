@@ -33,7 +33,9 @@ export interface ToolDefinition {
     inputSchema: z.ZodType<any>;
 }
 export interface AgentConfig {
+    id?: string;
     name: string;
+    description?: string;
     model: string;
     systemPrompt: string;
     tools: string[];
