@@ -6,6 +6,8 @@ export declare class Orchestrator {
     private defaultAgent;
     private llmProvider;
     private mcpManager;
+    private lcBridge;
+    private lcChatModel;
     getMcpManager(): McpClientManager;
     private agents;
     private storage;

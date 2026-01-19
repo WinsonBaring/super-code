@@ -5,6 +5,9 @@ export class McpClientManager {
     serverLogs = new Map();
     configs = new Map();
     constructor() { }
+    getClients() {
+        return this.clients;
+    }
     async connectToServer(name, config) {
         this.configs.set(name, config);
         // ... rest of connect logic

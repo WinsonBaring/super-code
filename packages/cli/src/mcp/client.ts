@@ -13,6 +13,10 @@ export class McpClientManager {
 
     constructor() { }
 
+    public getClients(): Map<string, Client> {
+        return this.clients;
+    }
+
     public async connectToServer(name: string, config: MCPServerConfig): Promise<void> {
         this.configs.set(name, config);
         // ... rest of connect logic

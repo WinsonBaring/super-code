@@ -10,10 +10,15 @@ import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 const execAsync = promisify(exec);
 import { PluginRegistry } from './plugins.js';
+// LangChain Imports
+import { ChatOpenAI } from '@langchain/openai';
+import { LangChainMcpBridge } from './langchain-bridge.js';
 export class Orchestrator {
     defaultAgent = null;
     llmProvider;
     mcpManager;
+    lcBridge;
+    lcChatModel = null;
     getMcpManager() { return this.mcpManager; }
     agents = new Map();
     storage;
@@ -44,6 +49,14 @@ export class Orchestrator {
         // Select Provider based on Env
         const geminiKey = process.env.GEMINI_API_KEY;
         const openaiKey = process.env.OPENAI_API_KEY;
+        if (openaiKey) {
+            // Initialize LangChain Chat Model
+            this.lcChatModel = new ChatOpenAI({
+                apiKey: openaiKey,
+                modelName: 'gpt-4o', // Default to 4o
+                temperature: 0
+            });
+        }
         if (geminiKey) {
             console.log('[Orchestrator] Using Google Generative AI Provider');
             this.llmProvider = new GoogleGenAIProvider(geminiKey);
@@ -63,6 +76,7 @@ export class Orchestrator {
         // Initialize Storage
         this.storage = new StorageService();
         this.mcpManager = new McpClientManager();
+        this.lcBridge = new LangChainMcpBridge(this.mcpManager);
         this.contextEngine = new ContextEngine(this.storage, this.llmProvider);
     }
     async init() {
@@ -94,16 +108,24 @@ export class Orchestrator {
         console.log(`[Orchestrator] Reloading config (Project: ${projectId || 'Global'})...`);
         const appConfig = this.configLoader.load(projectId);
         // 1. Reset and Reconnect MCP
+        // 1. Reset and Reconnect MCP
         await this.mcpManager.disconnectAll();
         if (appConfig.mcpServers) {
             console.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
-            for (const [name, config] of Object.entries(appConfig.mcpServers)) {
-                this.mcpManager.connectToServer(name, config);
-            }
+            // Use Promise.all to connect in parallel, or await in loop
+            const connections = Object.entries(appConfig.mcpServers).map(async ([name, config]) => {
+                console.log(`[Orchestrator] Connecting MCP '${name}' with args:`, config.args);
+                await this.mcpManager.connectToServer(name, config);
+            });
+            await Promise.all(connections);
         }
         // 2. Reload Agents
         this.agents.clear();
         console.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents...`);
+        // Debug LangChain Init
+        console.log(`[Orchestrator] Debug: lcChatModel exists? ${!!this.lcChatModel}`);
+        const lcTools = await this.lcBridge.getTools();
+        console.log(`[Orchestrator] Debug: lcTools count: ${lcTools.length}`);
         const toolExecutor = async (name, args) => {
             // Check permissions if handler is set
             if (this.permissionHandler) {
@@ -135,7 +157,7 @@ export class Orchestrator {
             else {
                 config.systemPrompt = "You are a helpful AI assistant." + SYSTEM_SUFFIX;
             }
-            this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor));
+            this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
         }
         // Load Agents from Plugins
         const pluginAgentFiles = this.pluginRegistry.getAgentConfigs();
@@ -153,6 +175,7 @@ export class Orchestrator {
             // For now, let's just fetch for the current context.
             // Actually, we should probably fetch BOTH global (if not in project?) and project specific.
             // But let's start with the passed projectId.
+            // LangChain Tools fetched earlier
             if (projectId) {
                 const projectAgents = await this.storage.listAgents(projectId);
                 for (const agentDef of projectAgents) {
@@ -160,7 +183,7 @@ export class Orchestrator {
                         ...agentDef,
                         model: agentDef.model || agentDef.modelConfig?.implementationModel || 'default'
                     };
-                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
                 }
             }
             // Also fetch 'global' scope agents? 
@@ -178,7 +201,7 @@ export class Orchestrator {
                             ...agentDef,
                             model: agentDef.model || agentDef.modelConfig?.implementationModel || 'default'
                         };
-                        this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                        this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
                     }
                 }
             }
@@ -191,7 +214,7 @@ export class Orchestrator {
                         ...agentDef,
                         model: agentDef.model || agentDef.modelConfig?.implementationModel || 'default'
                     };
-                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
                 }
             }
             console.log(`[Orchestrator] Loaded ${storedAgents?.length || 0} dynamic agents from storage.`);

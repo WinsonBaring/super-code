@@ -39,6 +39,11 @@ program
     if (options.dangerouslySkipPermissions) {
         console.log(chalk.red.bold('⚠️  WARNING: permission checks disabled via --dangerously-skip-permissions'));
     }
+    // Default PROJECT_PATH to CWD if not set
+    if (!process.env.PROJECT_PATH) {
+        process.env.PROJECT_PATH = process.cwd();
+        console.log(chalk.gray(`[Env] Defaulting PROJECT_PATH to: ${process.env.PROJECT_PATH}`));
+    }
     const orchestrator = new Orchestrator();
     await orchestrator.init();
     const historyManager = new HistoryManager();

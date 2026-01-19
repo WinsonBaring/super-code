@@ -16,10 +16,18 @@ import { PluginRegistry } from './plugins.js';
 import os from 'node:os';
 import path from 'node:path';
 
+// LangChain Imports
+import { ChatOpenAI } from '@langchain/openai';
+import { LangChainMcpBridge } from './langchain-bridge.js';
+import { StructuredTool } from '@langchain/core/tools';
+
 export class Orchestrator {
     private defaultAgent: BaseAgent | null = null;
     private llmProvider: LLMProvider;
     private mcpManager: McpClientManager;
+    private lcBridge: LangChainMcpBridge;
+    private lcChatModel: ChatOpenAI | null = null;
+
     public getMcpManager(): McpClientManager { return this.mcpManager; }
     private agents: Map<string, BaseAgent> = new Map();
     private storage: StorageService;
@@ -56,6 +64,15 @@ export class Orchestrator {
         const geminiKey = process.env.GEMINI_API_KEY;
         const openaiKey = process.env.OPENAI_API_KEY;
 
+        if (openaiKey) {
+            // Initialize LangChain Chat Model
+            this.lcChatModel = new ChatOpenAI({
+                apiKey: openaiKey,
+                modelName: 'gpt-4o', // Default to 4o
+                temperature: 0
+            });
+        }
+
         if (geminiKey) {
             console.log('[Orchestrator] Using Google Generative AI Provider');
             this.llmProvider = new GoogleGenAIProvider(geminiKey);
@@ -77,6 +94,7 @@ export class Orchestrator {
         this.storage = new StorageService();
 
         this.mcpManager = new McpClientManager();
+        this.lcBridge = new LangChainMcpBridge(this.mcpManager);
         this.contextEngine = new ContextEngine(this.storage, this.llmProvider);
     }
 
@@ -114,17 +132,26 @@ export class Orchestrator {
         const appConfig = this.configLoader.load(projectId);
 
         // 1. Reset and Reconnect MCP
+        // 1. Reset and Reconnect MCP
         await this.mcpManager.disconnectAll();
         if (appConfig.mcpServers) {
             console.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
-            for (const [name, config] of Object.entries(appConfig.mcpServers)) {
-                this.mcpManager.connectToServer(name, config);
-            }
+            // Use Promise.all to connect in parallel, or await in loop
+            const connections = Object.entries(appConfig.mcpServers).map(async ([name, config]) => {
+                console.log(`[Orchestrator] Connecting MCP '${name}' with args:`, config.args);
+                await this.mcpManager.connectToServer(name, config);
+            });
+            await Promise.all(connections);
         }
 
         // 2. Reload Agents
         this.agents.clear();
         console.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents...`);
+
+        // Debug LangChain Init
+        console.log(`[Orchestrator] Debug: lcChatModel exists? ${!!this.lcChatModel}`);
+        const lcTools = await this.lcBridge.getTools();
+        console.log(`[Orchestrator] Debug: lcTools count: ${lcTools.length}`);
 
         const toolExecutor = async (name: string, args: any) => {
             // Check permissions if handler is set
@@ -161,7 +188,7 @@ export class Orchestrator {
             } else {
                 config.systemPrompt = "You are a helpful AI assistant." + SYSTEM_SUFFIX;
             }
-            this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor));
+            this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
         }
 
         // Load Agents from Plugins
@@ -183,6 +210,8 @@ export class Orchestrator {
             // Actually, we should probably fetch BOTH global (if not in project?) and project specific.
             // But let's start with the passed projectId.
 
+            // LangChain Tools fetched earlier
+
             if (projectId) {
                 const projectAgents = await this.storage.listAgents(projectId);
                 for (const agentDef of projectAgents) {
@@ -190,7 +219,7 @@ export class Orchestrator {
                         ...agentDef,
                         model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
                     };
-                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
                 }
             }
 
@@ -210,7 +239,7 @@ export class Orchestrator {
                             ...agentDef,
                             model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
                         };
-                        this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                        this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
                     }
                 }
             } else {
@@ -223,7 +252,7 @@ export class Orchestrator {
                         ...agentDef,
                         model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
                     };
-                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor));
+                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
                 }
             }
 

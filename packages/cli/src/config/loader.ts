@@ -70,11 +70,36 @@ export class ConfigLoader {
         }
         try {
             const fileContents = fs.readFileSync(filePath, 'utf8');
-            return yaml.parse(fileContents) as AppConfig;
+            const config = yaml.parse(fileContents) as AppConfig;
+            return this.substituteEnvVars(config);
         } catch (e) {
             console.error(`Failed to load config file at ${filePath}`, e);
             return null;
         }
+    }
+
+    private substituteEnvVars(config: any): any {
+        if (typeof config === 'string') {
+            return config.replace(/\$\{([^}]+)\}/g, (_, envVar) => {
+                const val = process.env[envVar];
+                if (val === undefined) {
+                    console.warn(`[ConfigLoader] Warning: Environment variable ${envVar} is not set.`);
+                    return ``; // Return empty string or keep original? keeping empty is usually safer than leaving literal ${VAR} which might leak or confuse.
+                }
+                return val;
+            });
+        }
+        if (Array.isArray(config)) {
+            return config.map(item => this.substituteEnvVars(item));
+        }
+        if (typeof config === 'object' && config !== null) {
+            const result: any = {};
+            for (const key of Object.keys(config)) {
+                result[key] = this.substituteEnvVars(config[key]);
+            }
+            return result;
+        }
+        return config;
     }
 
     private mergeConfigs(base: AppConfig, override: AppConfig): AppConfig {

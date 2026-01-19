@@ -14,6 +14,7 @@ export declare class ConfigLoader {
     load(projectId?: string): AppConfig;
     getPluginPaths(): string[];
     private loadConfigFile;
+    private substituteEnvVars;
     private mergeConfigs;
     private getDefaultConfig;
 }
