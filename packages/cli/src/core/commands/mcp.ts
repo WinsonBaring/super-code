@@ -44,11 +44,37 @@ export class McpCommand implements Command {
         }
 
         if (!subCommand) {
-            await this.startInteractiveMode(mcpManager);
+            this.enableTabNav();
+            try {
+                await this.startInteractiveMode(mcpManager);
+            } finally {
+                this.disableTabNav();
+            }
             return;
         }
 
         console.log(chalk.yellow(`Unknown subcommand '${subCommand}'. Available: list, logs, disconnect`));
+    }
+
+    // Tab Navigation Support
+    private handleTabKey = (_str: any, key: any) => {
+        if (key && key.name === 'tab') {
+            if (key.shift) {
+                // Shift+Tab -> Up
+                process.stdin.emit('keypress', undefined, { name: 'up', ctrl: false, meta: false, shift: false });
+            } else {
+                // Tab -> Down
+                process.stdin.emit('keypress', undefined, { name: 'down', ctrl: false, meta: false, shift: false });
+            }
+        }
+    };
+
+    private enableTabNav() {
+        process.stdin.on('keypress', this.handleTabKey);
+    }
+
+    private disableTabNav() {
+        process.stdin.removeListener('keypress', this.handleTabKey);
     }
 
     private async handleList(mcpManager: McpClientManager) {
@@ -120,6 +146,14 @@ export class McpCommand implements Command {
                     disabled: true
                 });
 
+                // 4. Exit Option
+                choices.push(new inquirer.Separator(chalk.gray('---')));
+                choices.push({
+                    name: chalk.red('↩ Exit MCP Dashboard'),
+                    value: 'exit',
+                    description: 'Return to chat'
+                });
+
                 const selection = await autocomplete({
                     message: chalk.bold('Manage MCP servers'),
                     source: async (input) => {
@@ -134,7 +168,8 @@ export class McpCommand implements Command {
                 });
 
                 // Check if selection is valid.
-                if (!selection) {
+                if (!selection || selection === 'exit') {
+                    console.log(chalk.gray("Exiting MCP dashboard..."));
                     return;
                 }
 
