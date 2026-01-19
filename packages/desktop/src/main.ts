@@ -56,7 +56,7 @@ app.on('window-all-closed', () => {
     }
 });
 
-import { Orchestrator } from '@super-code/cli';
+import { Orchestrator } from '@winson3213/super-code-cli';
 
 let orchestrator: Orchestrator | null = null;
 

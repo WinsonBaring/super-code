@@ -22,7 +22,9 @@ export default defineConfig({
                 text: 'Interfaces',
                 items: [
                     { text: 'CLI Agent', link: '/guide/cli' },
-                    { text: 'Desktop App', link: '/guide/desktop' }
+                    { text: 'Desktop App', link: '/guide/desktop' },
+                    { text: 'NPM & Installation', link: '/guide/npm' },
+                    { text: 'MCP Integration', link: '/guide/mcp' }
                 ]
             },
             {

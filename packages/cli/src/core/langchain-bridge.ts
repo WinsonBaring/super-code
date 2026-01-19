@@ -15,6 +15,12 @@ import { z } from 'zod';
 export class LangChainMcpBridge {
     constructor(private mcpManager: McpClientManager) { }
 
+    private log(message: string, ...args: any[]) {
+        if (process.env.DEBUG === 'true') {
+            console.log(message, ...args);
+        }
+    }
+
     async getTools(): Promise<StructuredTool[]> {
         const tools: StructuredTool[] = [];
         const clients = this.mcpManager.getClients(); // We might need to expose this
@@ -66,6 +72,12 @@ class McpToolWrapper extends StructuredTool {
         this.schema = this.convertJsonSchemaToZod(toolDef.inputSchema);
     }
 
+    private log(message: string, ...args: any[]) {
+        if (process.env.DEBUG === 'true') {
+            console.log(message, ...args);
+        }
+    }
+
     private convertJsonSchemaToZod(jsonSchema: any): z.ZodObject<any> {
         // Basic conversion
         if (!jsonSchema || !jsonSchema.properties) {
@@ -90,13 +102,13 @@ class McpToolWrapper extends StructuredTool {
     }
 
     async _call(input: any): Promise<string> {
-        console.log(`[LangChainBridge] Calling tool ${this.name} with input:`, JSON.stringify(input));
+        this.log(`[LangChainBridge] Calling tool ${this.name} with input:`, JSON.stringify(input));
         try {
             const result = await this.client.callTool({
                 name: this.name,
                 arguments: input
             });
-            console.log(`[LangChainBridge] Tool ${this.name} result:`, JSON.stringify(result));
+            this.log(`[LangChainBridge] Tool ${this.name} result:`, JSON.stringify(result));
 
             // Format result
             if (result.isError) {

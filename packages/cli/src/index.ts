@@ -32,13 +32,19 @@ const __dirname = path.dirname(__filename);
 // Try to load .env from multiple locations
 import os from 'os';
 // 1. Project-specific (.env in CWD) - handled by default dotenv.config()
-dotenv.config();
+// 1. Project-specific (.env in CWD) - handled by default dotenv.config()
+// @ts-ignore
+dotenv.config({ quiet: true });
 
 // 2. Global User Config (~/.super-code/.env)
-dotenv.config({ path: path.join(os.homedir(), '.super-code', '.env') });
+// 2. Global User Config (~/.super-code/.env)
+// @ts-ignore
+dotenv.config({ path: path.join(os.homedir(), '.super-code', '.env'), quiet: true });
 
 // 3. Package default (fallback)
-dotenv.config({ path: path.resolve(__dirname, '.env') });
+// 3. Package default (fallback)
+// @ts-ignore
+dotenv.config({ path: path.resolve(__dirname, '.env'), quiet: true });
 
 const program = new Command();
 
@@ -53,9 +59,6 @@ program
     .option('--dangerously-skip-permissions', 'Skip permission checks for tool execution')
     .action(async (options) => {
         const isDev = process.env.NODE_ENV === 'development';
-        console.log(chalk.blue('Starting Super Agent...'));
-        console.log(chalk.gray(`Environment: ${isDev ? chalk.yellow('DEVELOPMENT') : chalk.green('PRODUCTION')} v${pkg.version}`));
-
         if (options.dangerouslySkipPermissions) {
             console.log(chalk.red.bold('⚠️  WARNING: permission checks disabled via --dangerously-skip-permissions'));
         }
@@ -63,7 +66,9 @@ program
         // Default PROJECT_PATH to CWD if not set
         if (!process.env.PROJECT_PATH) {
             process.env.PROJECT_PATH = process.cwd();
-            console.log(chalk.gray(`[Env] Defaulting PROJECT_PATH to: ${process.env.PROJECT_PATH}`));
+            if (process.env.DEBUG === 'true') {
+                console.log(chalk.gray(`[Env] Defaulting PROJECT_PATH to: ${process.env.PROJECT_PATH}`));
+            }
         }
 
         const orchestrator = new Orchestrator();
@@ -98,14 +103,20 @@ program
             });
         }
 
-        console.log(chalk.gray("Type 'exit' or '/exit' to quit. Type '/' for commands."));
+        if (process.env.DEBUG === 'true') {
+            console.log(chalk.gray("Type 'exit' or '/exit' to quit. Type '/' for commands."));
+        }
 
         const repl = new ShellRepl(historyManager, commandRegistry);
 
         repl.on('exit', () => {
-            console.log(chalk.gray("Goodbye!"));
+            if (process.env.DEBUG === 'true') {
+                console.log(chalk.gray("Goodbye!"));
+            }
             process.exit(0);
         });
+
+        // Command Execution Handler
 
         // Command Execution Handler
         repl.on('command', async (userInput: string) => {
@@ -160,18 +171,20 @@ program
             }
 
             // Normal Processing
+            // Normal Processing
             try {
-                process.stdout.write(chalk.green('Agent: '));
+                // process.stdout.write(chalk.green('Agent: ')); // Removed per user request
                 const stream = orchestrator.handleInputStream(trimmed);
 
                 for await (const chunk of stream) {
                     process.stdout.write(chunk);
                 }
-                console.log();
+                process.stdout.write('\n\n'); // Spacing after response
             } catch (error) {
                 console.error(chalk.red("Error processing request:"), error);
             }
 
+            // Ensure we are on a new line before forcing prompt redraw
             repl.showPrompt();
         });
 

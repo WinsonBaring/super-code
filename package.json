@@ -5,7 +5,7 @@
     "packages/*"
   ],
   "scripts": {
-    "start": "npm run start --workspace=@super-code/cli",
+    "start": "npm run start --workspace=@winson3213/super-code-cli",
     "web": "npm run dev --workspace=@super-code/web",
     "build": "npm run build --workspaces",
     "desktop": "npm start --workspace=@super-code/desktop",

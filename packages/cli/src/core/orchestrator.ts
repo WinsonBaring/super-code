@@ -38,6 +38,14 @@ export class Orchestrator {
     private configLoader: ConfigLoader;
     public pluginRegistry: PluginRegistry; // Public for CLI access
 
+    private debugMode: boolean = process.env.DEBUG === 'true';
+
+    private log(message: string, ...args: any[]) {
+        if (this.debugMode) {
+            console.log(message, ...args);
+        }
+    }
+
     private currentStyle: string | null = null;
     private previousStyle: string | null = null;
     public getCurrentStyle(): string | null { return this.currentStyle; }
@@ -74,10 +82,10 @@ export class Orchestrator {
         }
 
         if (geminiKey) {
-            console.log('[Orchestrator] Using Google Generative AI Provider');
+            // console.log('[Orchestrator] Using Google Generative AI Provider'); // Keep quiet by default
             this.llmProvider = new GoogleGenAIProvider(geminiKey);
         } else if (openaiKey) {
-            console.log('[Orchestrator] Using OpenAI Provider');
+            // console.log('[Orchestrator] Using OpenAI Provider');
             this.llmProvider = new OpenAIProvider(openaiKey);
         } else {
             console.log('[Orchestrator] No API Key found (checked GEMINI_API_KEY, OPENAI_API_KEY), using Mock Provider');
@@ -128,17 +136,17 @@ export class Orchestrator {
     }
 
     private async reloadConfig(projectId?: string) {
-        console.log(`[Orchestrator] Reloading config (Project: ${projectId || 'Global'})...`);
+        this.log(`[Orchestrator] Reloading config (Project: ${projectId || 'Global'})...`);
         const appConfig = this.configLoader.load(projectId);
 
         // 1. Reset and Reconnect MCP
         // 1. Reset and Reconnect MCP
         await this.mcpManager.disconnectAll();
         if (appConfig.mcpServers) {
-            console.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
+            this.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
             // Use Promise.all to connect in parallel, or await in loop
             const connections = Object.entries(appConfig.mcpServers).map(async ([name, config]) => {
-                console.log(`[Orchestrator] Connecting MCP '${name}' with args:`, config.args);
+                this.log(`[Orchestrator] Connecting MCP '${name}' with args:`, config.args);
                 await this.mcpManager.connectToServer(name, config);
             });
             await Promise.all(connections);
@@ -146,12 +154,12 @@ export class Orchestrator {
 
         // 2. Reload Agents
         this.agents.clear();
-        console.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents...`);
+        this.log(`[Orchestrator] Loading ${Object.keys(appConfig.agents).length} agents...`);
 
         // Debug LangChain Init
-        console.log(`[Orchestrator] Debug: lcChatModel exists? ${!!this.lcChatModel}`);
+        this.log(`[Orchestrator] Debug: lcChatModel exists? ${!!this.lcChatModel}`);
         const lcTools = await this.lcBridge.getTools();
-        console.log(`[Orchestrator] Debug: lcTools count: ${lcTools.length}`);
+        this.log(`[Orchestrator] Debug: lcTools count: ${lcTools.length}`);
 
         const toolExecutor = async (name: string, args: any) => {
             // Check permissions if handler is set
@@ -256,7 +264,7 @@ export class Orchestrator {
                 }
             }
 
-            console.log(`[Orchestrator] Loaded ${storedAgents?.length || 0} dynamic agents from storage.`);
+            this.log(`[Orchestrator] Loaded ${storedAgents?.length || 0} dynamic agents from storage.`);
         } catch (e: any) {
             console.warn(`[Orchestrator] Failed to load dynamic agents: ${e.message}`);
         }
@@ -277,7 +285,7 @@ export class Orchestrator {
             // Check if agentKey matches an ID in storage?
             // listAgents loads from storage.
             // But we reload entire config for simplicity as that populates this.agents
-            console.log(`[Orchestrator] Agent '${agentKey}' not in memory. Reloading config...`);
+            this.log(`[Orchestrator] Agent '${agentKey}' not in memory. Reloading config...`);
             await this.reloadConfig(this._currentProjectId || undefined);
             agent = this.agents.get(agentKey);
 
@@ -292,7 +300,7 @@ export class Orchestrator {
             throw new Error(`Agent '${agentKey}' not found even after reload.`);
         }
         this.defaultAgent = agent;
-        console.log(`[Orchestrator] Active agent set to: ${agentKey}`);
+        this.log(`[Orchestrator] Active agent set to: ${agentKey}`);
     }
 
     public async handleInput(input: string, attachments: import('./types.js').Attachment[] = []): Promise<string> {
@@ -350,7 +358,7 @@ export class Orchestrator {
     public async updateCurrentAgentSystemPrompt(newPrompt: string) {
         if (this.defaultAgent) {
             this.defaultAgent.updateSystemPrompt(newPrompt);
-            console.log(`[Orchestrator] Updated system prompt for active agent`);
+            this.log(`[Orchestrator] Updated system prompt for active agent`);
         } else {
             console.warn(`[Orchestrator] No active agent to update system prompt for.`);
         }

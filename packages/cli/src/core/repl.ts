@@ -107,7 +107,7 @@ export class ShellRepl extends EventEmitter {
             const selected = this.filteredCommands[this.slashMenuSelectionIndex];
             if (selected) {
                 this.clearFooter();
-                console.log(chalk.red('─'.repeat(process.stdout.columns || 80)));
+                // console.log(chalk.red('─'.repeat(process.stdout.columns || 80))); // Removed separator
                 this.emit('command', `/${selected.name}`);
                 // Reset
                 this.slashMenuOpen = false;
@@ -135,45 +135,26 @@ export class ShellRepl extends EventEmitter {
     }
 
     private updatePrompt() {
-        const width = process.stdout.columns || 80;
-        // Use width - 1 to be safe against edge wrapping
-        const line = '─'.repeat(Math.max(0, width - 1));
-        this.promptStr = chalk.red(line) + '\n' + chalk.red('❯ ');
+        // Simple prompt without top border separator
+        this.promptStr = chalk.red('❯ ');
     }
 
-    private getFooter(): string {
-        const width = (process.stdout.columns || 80) - 1; // Safe width
-        const bottomLine = chalk.red('─'.repeat(width));
+    private getFooter(): string | null {
+        // Safe width
+        const width = (process.stdout.columns || 80) - 1;
 
-        // Context Info
-        const cwd = process.cwd().split('/').pop() || '~';
-        const contextUsage = '33%';
-        const branch = 'main';
-        const statusLineRaw = `  Context: ${contextUsage} | ~/${cwd} on 🌿 ${branch}`;
-        // Truncate status line
-        const statusLine = statusLineRaw.length > width
-            ? statusLineRaw.substring(0, width - 3) + '...'
-            : statusLineRaw;
+        // Context Info removed per user request
+        // Minimal Status Line removed per user request
 
         // 1. SLASH MENU MODE
         if (this.slashMenuOpen && this.filteredCommands.length > 0) {
             // Render Command List
             const menuLines = this.filteredCommands.slice(0, 5).map((cmd, idx) => {
-                const prefix = idx === this.slashMenuSelectionIndex ? chalk.red('❯ ') : '  ';
+                const prefix = idx === this.slashMenuSelectionIndex ? chalk.blue('❯ ') : '  ';
                 const cmdStr = chalk.bold(cmd.name.padEnd(15));
                 const desc = chalk.gray(cmd.description || '');
                 let line = `${prefix}${cmdStr} ${desc}`;
 
-                // Truncate line visually (strip ansi for length check if possible, or just rough it)
-                // Since we rely on simple split('\n') for height, we MUST ensure no wrap.
-                // Simple hard chop of the string might break ANSI codes.
-                // Safe bet: Assume ANSI adds length but not visual width. 
-                // Getting visual width is hard without strip-ansi. 
-                // Let's just limit description length heavily.
-
-                // Better: Check visual length estimate or just be conservative.
-                // 2 chars prefix + 15 name + 1 space = 18 chars.
-                // Description space = width - 18.
                 const maxDesc = Math.max(0, width - 20);
                 if (cmd.description && cmd.description.length > maxDesc) {
                     const truncDesc = cmd.description.substring(0, maxDesc - 3) + '...';
@@ -182,11 +163,13 @@ export class ShellRepl extends EventEmitter {
 
                 return idx === this.slashMenuSelectionIndex ? chalk.bgBlackBright(line) : line;
             });
-            return bottomLine + '\n' + menuLines.join('\n');
+            // Separator for menu? Maybe just space.
+            return menuLines.join('\n');
         }
 
         // 2. STANDARD MODE
-        return bottomLine + '\n' + chalk.gray(statusLine);
+        // No footer in standard mode
+        return null;
     }
 
     public start() {
@@ -264,10 +247,11 @@ export class ShellRepl extends EventEmitter {
 
             // Restore Column we were at
             // Use readline's internal tracking if possible
-            if (this.rl) {
-                const pos = (this.rl as any).getCursorPos();
-                readline.cursorTo(process.stdout, pos.cols);
-            }
+            // Restore Column we were at
+            // Fixed: Explicitly calculate based on line length + prompt
+            const promptLen = 2; // "❯ "
+            const targetCol = promptLen + this.rl.line.length;
+            readline.cursorTo(process.stdout, targetCol);
 
             this.lastFooterHeight = 0;
         }
@@ -278,6 +262,10 @@ export class ShellRepl extends EventEmitter {
         this.clearFooter();
 
         const footerStr = this.getFooter();
+        if (!footerStr) {
+            this.lastFooterHeight = 0;
+            return;
+        }
         const footerLines = footerStr.split('\n');
         this.lastFooterHeight = footerLines.length;
 
@@ -296,9 +284,11 @@ export class ShellRepl extends EventEmitter {
         readline.moveCursor(process.stdout, 0, -totalUp);
 
         // Restore column
+        // Restore column
         if (this.rl) {
-            const pos = (this.rl as any).getCursorPos();
-            readline.cursorTo(process.stdout, pos.cols);
+            const promptLen = 2; // "❯ "
+            const targetCol = promptLen + this.rl.line.length;
+            readline.cursorTo(process.stdout, targetCol);
         }
     }
 

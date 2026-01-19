@@ -102,48 +102,85 @@ export class BaseAgent {
             return;
         }
 
-        const result = await this.runLangChainLoop(userInput);
-        yield result;
-    }
-
-    private async runLangChainLoop(input: string): Promise<string> {
-        if (!this.lcChatModel || !this.lcTools) return "Error: LangChain not initialized";
+        let fullResponse = "";
 
         try {
-            const agent = createAgent({
-                model: this.lcChatModel,
-                tools: this.lcTools,
-                systemPrompt: this.config.systemPrompt || "You are a helpful assistant.",
-            });
+            const stream = this.runLangChainLoopStream(userInput);
 
-            const history = this.getLangChainHistory();
+            for await (const chunk of stream) {
+                yield chunk;
+                fullResponse += chunk;
+            }
 
-            // Invoke agent. input should be messages.
-            // LangGraph/ReactAgent usually takes { messages: [...] }
-            const result = await agent.invoke({
-                messages: [...history, new HumanMessage(input)]
-            });
-
-            // ReAct agent result usually contains the final state.
-            // Messages are in result.messages
-            const messages = result.messages;
-            const lastMessage = messages[messages.length - 1];
-            const output = lastMessage.content;
-
-            // Save to history
+            // Save final response to history
             this.messages.push({
                 id: randomUUID(),
                 parentId: this.getLastMessageId(),
                 role: 'assistant',
-                content: typeof output === 'string' ? output : JSON.stringify(output),
+                content: fullResponse,
                 timestamp: Date.now()
             });
 
-            return typeof output === 'string' ? output : JSON.stringify(output);
         } catch (error: any) {
             console.error(chalk.red("\nLangChain Execution Failed:"), error);
-            // Fallback error handling
-            return `Error executing agent: ${error.message}`;
+            yield `Error executing agent: ${error.message}`;
+        }
+    }
+
+    private async *runLangChainLoopStream(input: string): AsyncGenerator<string, void, void> {
+        if (!this.lcChatModel || !this.lcTools) return;
+
+        const agent = createAgent({
+            model: this.lcChatModel,
+            tools: this.lcTools,
+            systemPrompt: this.config.systemPrompt || "You are a helpful assistant.",
+        });
+
+        const history = this.getLangChainHistory();
+
+        // Use streamEvents for detailed event stream including token generation
+        const eventStream = await agent.streamEvents({
+            messages: [...history, new HumanMessage(input)]
+        }, { version: 'v1' });
+
+        for await (const event of eventStream) {
+            const eventType = event.event;
+
+            // Handle LLM Streaming Tokens (Chat Model)
+            if (eventType === 'on_chat_model_stream') {
+                const chunk = event.data.chunk;
+                if (chunk && chunk.content) {
+                    if (typeof chunk.content === 'string') {
+                        yield chunk.content;
+                    } else if (Array.isArray(chunk.content)) {
+                        for (const part of chunk.content) {
+                            if (part.type === 'text') yield part.text;
+                        }
+                    }
+                }
+            }
+            // Handle LLM Streaming Tokens (Standard/Legacy LLM)
+            else if (eventType === 'on_llm_stream') {
+                const chunk = event.data.chunk;
+                // ChatResults often have 'message' with content
+                if (chunk?.message?.content) {
+                    if (typeof chunk.message.content === 'string') {
+                        yield chunk.message.content;
+                    }
+                }
+                // Plain text chunks
+                else if (chunk?.text) {
+                    yield chunk.text;
+                }
+            } else if (eventType === 'on_chain_end' && event.name === 'AgentExecutor') {
+                // Check if we have final output here if stream didn't catch it
+                // console.log("Chain End", event.data.output);
+            }
+
+            // Handle Tool Start events to show thought process
+            if (eventType === 'on_tool_start') {
+                yield `\n\x1b[90m> Using tool: ${event.name}\x1b[39m\n`;
+            }
         }
     }
 

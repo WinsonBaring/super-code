@@ -47,3 +47,28 @@ When you start Super Code (CLI or Desktop) in a directory containing `.super-cod
 - **Plugins**: Plugins in `.super-code/plugins/` are automatically loaded.
 
 This allows you to "ship" configuration with your repository, ensuring every developer on the team uses the same agents and tools.
+
+## Environment Variables
+
+Super Code supports loading environment variables from `.env` files and substituting them in your configuration.
+
+### .env Loading
+The CLI loads `.env` files from:
+1. Current working directory (`./.env`)
+2. `~/.super-code/.env`
+3. Built-in defaults
+
+### Variable Substitution
+You can safely reference sensitive keys in your `config.yaml` using the `${VAR_NAME}` syntax:
+
+```yaml
+context7:
+  command: npx
+  args:
+    - -y
+    - @upstash/context7-mcp
+    - --api-key
+    - ${CONTEXT7_API_KEY} # Will be replaced with value from env
+```
+
+This ensures you don't commit credentials to your config files.

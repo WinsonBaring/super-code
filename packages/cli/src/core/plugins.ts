@@ -38,7 +38,9 @@ export class PluginRegistry {
         // Load User Styles first (or last to override?)
         await this.loadUserStyles();
 
-        console.log(chalk.blue(`[PluginRegistry] Scanning for plugins in: ${pluginDirs.join(', ')}`));
+        if (process.env.DEBUG === 'true') {
+            console.log(chalk.blue(`[PluginRegistry] Scanning for plugins in: ${pluginDirs.join(', ')}`));
+        }
         // ... rest of method
 
         for (const dir of pluginDirs) {
@@ -97,7 +99,9 @@ export class PluginRegistry {
             await this.loadAgents(plugin);
 
             this.plugins.set(manifest.name, plugin);
-            console.log(chalk.green(`[PluginRegistry] Loaded plugin: ${manifest.name} v${manifest.version}`));
+            if (process.env.DEBUG === 'true') {
+                console.log(chalk.green(`[PluginRegistry] Loaded plugin: ${manifest.name} v${manifest.version}`));
+            }
 
         } catch (error: any) {
             console.error(chalk.red(`[PluginRegistry] Failed to load plugin at ${pluginPath}: ${error.message}`));
@@ -260,7 +264,9 @@ ${style.instructions}
         await fs.writeFile(filePath, content, 'utf-8');
 
         this.outputStyles.set(style.name, style);
-        console.log(chalk.green(`[PluginRegistry] Saved style '${style.name}' to ${filePath}`));
+        if (process.env.DEBUG === 'true') {
+            console.log(chalk.green(`[PluginRegistry] Saved style '${style.name}' to ${filePath}`));
+        }
     }
 
     private async loadUserStyles() {
@@ -306,7 +312,9 @@ ${style.instructions}
                 }
             }
 
-            console.log(chalk.gray(`[Hook] Executing ${hook.event} hook...`));
+            if (process.env.DEBUG === 'true') {
+                console.log(chalk.gray(`[Hook] Executing ${hook.event} hook...`));
+            }
 
             // Prepare Input JSON for input
             // We need to resolve command variables if any, but standard is JSON via stdin

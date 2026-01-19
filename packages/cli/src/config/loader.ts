@@ -2,6 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import yaml from 'yaml';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 import { AgentConfig } from '../core/types.js';
 
 export interface MCPServerConfig {
@@ -12,7 +16,9 @@ export interface MCPServerConfig {
 
 export interface AppConfig {
     agents: Record<string, AgentConfig>;
+    agent?: Record<string, AgentConfig>; // Alias for agents
     mcpServers?: Record<string, MCPServerConfig>;
+    env?: Record<string, string>;
 }
 
 export class ConfigLoader {
@@ -38,7 +44,9 @@ export class ConfigLoader {
         let config = globalConfig;
 
         if (cwdConfig) {
-            console.log(`[ConfigLoader] Loaded context configuration from ${cwdConfigPath}`);
+            if (process.env.DEBUG === 'true') {
+                console.log(`[ConfigLoader] Loaded context configuration from ${cwdConfigPath}`);
+            }
             config = this.mergeConfigs(config, cwdConfig);
         }
 
@@ -50,6 +58,17 @@ export class ConfigLoader {
 
             if (projectConfig) {
                 config = this.mergeConfigs(config, projectConfig);
+            }
+        }
+
+        // 3. Inject Configured Env Vars into process.env
+        if (config.env) {
+            for (const [key, value] of Object.entries(config.env)) {
+                // Config takes precedence over existing env? 
+                // User said "all configuration should be in the config", so likely yes.
+                // Or maybe only if not set? 
+                // Let's allow override. If user puts it in config.yaml, they mean it.
+                process.env[key] = value;
             }
         }
 
@@ -71,6 +90,16 @@ export class ConfigLoader {
         try {
             const fileContents = fs.readFileSync(filePath, 'utf8');
             const config = yaml.parse(fileContents) as AppConfig;
+
+            // Support 'agent' alias for 'agents'
+            if (config.agent && !config.agents) {
+                config.agents = config.agent;
+            } else if (config.agent && config.agents) {
+                // Merge if both exist? Or prefer agents? 
+                // Let's merge
+                config.agents = { ...config.agents, ...config.agent };
+            }
+
             return this.substituteEnvVars(config);
         } catch (e) {
             console.error(`Failed to load config file at ${filePath}`, e);
@@ -83,8 +112,10 @@ export class ConfigLoader {
             return config.replace(/\$\{([^}]+)\}/g, (_, envVar) => {
                 const val = process.env[envVar];
                 if (val === undefined) {
-                    console.warn(`[ConfigLoader] Warning: Environment variable ${envVar} is not set.`);
-                    return ``; // Return empty string or keep original? keeping empty is usually safer than leaving literal ${VAR} which might leak or confuse.
+                    if (process.env.DEBUG === 'true') {
+                        console.warn(`[ConfigLoader] Warning: Environment variable ${envVar} is not set.`);
+                    }
+                    return ``;
                 }
                 return val;
             });
@@ -105,11 +136,22 @@ export class ConfigLoader {
     private mergeConfigs(base: AppConfig, override: AppConfig): AppConfig {
         return {
             agents: { ...base.agents, ...override.agents },
-            mcpServers: { ...base.mcpServers, ...override.mcpServers }
+            mcpServers: { ...base.mcpServers, ...override.mcpServers },
+            env: { ...base.env, ...override.env }
         };
     }
 
     private getDefaultConfig(): AppConfig {
+        // Resolve path to the bundled terminal server
+        // When running from dist/config/loader.js, we need to go up to dist/mcp/terminal-server.js
+        // __dirname is packages/cli/src/config (in source) or packages/cli/dist/config (in build)
+
+        let terminalServerPath = path.resolve(__dirname, '../mcp/terminal-server.js');
+        if (process.env.NODE_ENV === 'development' || !fs.existsSync(terminalServerPath)) {
+            // Fallback for dev mode where we might be running tsx source directly
+            terminalServerPath = path.resolve(__dirname, '../mcp/terminal-server.ts');
+        }
+
         return {
             agents: {
                 default: {
@@ -118,7 +160,28 @@ export class ConfigLoader {
                     systemPrompt: 'You are a helpful AI assistant.',
                     tools: []
                 }
+            },
+            mcpServers: {
+                // Built-in Terminal Server
+                terminal: {
+                    command: "node", // Use node for the compiled JS
+                    // Use tsx if in dev mode? No, StdioClientTransport needs an executable or script.
+                    // If we are in dev mode (src), we might need tsx. 
+                    // Let's decide based on extension.
+                    args: terminalServerPath.endsWith('.ts')
+                        ? ["--import", "tsx", terminalServerPath]
+                        : [terminalServerPath],
+
+                    env: {
+                        ALLOWED_DIR: "${PROJECT_PATH}",
+                        ...process.env // Pass through existing envs
+                    }
+                }
             }
         };
     }
 }
+// Need to add Imports for path/url if not present?
+// const __filename... is already at top of file? No, wait.
+// index.ts has it. loader.ts imports path but doesn't define __dirname.
+// I need to add __dirname definition to loader.ts class or file scope.
