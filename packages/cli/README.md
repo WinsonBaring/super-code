@@ -32,11 +32,18 @@ super-code start
 Once inside the session, use slash commands to control the agent:
 
 - **`/help`**: Show all available commands.
+- **`/model`**: Switch LLM models or enable "Thinking Mode" (`/model thinking`).
+- **`/rewind`**: Interactively rewind the conversation history.
 - **`/mcp`**: Open the interactive MCP dashboard to manage tools and server connections.
 - **`/agent`**: Manage sub-agents (list, create, switch).
 - **`/context`**: View the current agent's context and system prompt.
 - **`/clear`**: Clear the terminal screen.
 - **`/exit`**: Quit the session.
+
+### Session Management
+
+- **Resume Session**: Start with `super-code start --resume` to continue where you left off.
+- **Rewind**: Made a mistake? Use `/rewind` to go back in time.
 
 ## ⚙️ Configuration
 

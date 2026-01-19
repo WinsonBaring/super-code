@@ -164,12 +164,9 @@ export class ConfigLoader {
             mcpServers: {
                 // Built-in Terminal Server
                 terminal: {
-                    command: "node", // Use node for the compiled JS
-                    // Use tsx if in dev mode? No, StdioClientTransport needs an executable or script.
-                    // If we are in dev mode (src), we might need tsx. 
-                    // Let's decide based on extension.
+                    command: terminalServerPath.endsWith('.ts') ? "npx" : "node",
                     args: terminalServerPath.endsWith('.ts')
-                        ? ["--import", "tsx", terminalServerPath]
+                        ? ["-y", "tsx", terminalServerPath]
                         : [terminalServerPath],
 
                     env: {

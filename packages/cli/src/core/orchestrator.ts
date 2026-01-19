@@ -28,6 +28,11 @@ export class Orchestrator {
     private lcBridge: LangChainMcpBridge;
     private lcChatModel: ChatOpenAI | null = null;
 
+    public setModel(modelName: string) {
+        this.log(`[Orchestrator] Switching model to ${modelName}`);
+        this.llmProvider.setModel(modelName);
+    }
+
     public getMcpManager(): McpClientManager { return this.mcpManager; }
     private agents: Map<string, BaseAgent> = new Map();
     private storage: StorageService;
@@ -410,9 +415,52 @@ export class Orchestrator {
         return session.messages;
     }
 
+    public async resumeLastSession(): Promise<Session | null> {
+        if (!this._currentProjectId) {
+            // Ensure project first (defaults to first or creates default)
+            await this.ensureProjectAndSession();
+            // ensureProjectAndSession creates a NEW session if currentSessionId is null.
+            // We want to avoid that if we are trying to resume.
+            // So we need to duplicate just the project logic.
+        }
+
+        // Let's refactor ensureProjectAndSession slightly or just handle project init here.
+        if (!this._currentProjectId) {
+            const projects = await this.listProjects();
+            if (projects.length > 0) {
+                await this.selectProject(projects[0].id);
+            } else {
+                return null; // No project, no session
+            }
+        }
+
+        const sessions = await this.storage.listSessions(this._currentProjectId!);
+        if (sessions.length === 0) return null;
+
+        // Sort by updatedAt desc
+        sessions.sort((a, b) => b.updatedAt - a.updatedAt);
+        const lastSessionMeta = sessions[0];
+
+        // Load full session to get messages
+        const fullSession = await this.storage.getSession(this._currentProjectId!, lastSessionMeta.id);
+        if (!fullSession) return null;
+
+        await this.loadSession(this._currentProjectId!, fullSession.id);
+        return fullSession;
+    }
+
     public async listSessions() { // This method signature is kept from original, but new getSessions takes projectId
         if (!this._currentProjectId) return [];
         return this.storage.listSessions(this._currentProjectId);
+    }
+
+    public getSessionHistory(): import('./types.js').Message[] {
+        if (!this.defaultAgent) throw new Error("No active agent");
+        return this.defaultAgent.getHistory();
+    }
+
+    public getCurrentSessionId(): string | null {
+        return this.currentSessionId;
     }
 
     public async deleteSession(projectId: string, sessionId: string): Promise<void> {

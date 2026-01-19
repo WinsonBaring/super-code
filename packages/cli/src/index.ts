@@ -16,7 +16,9 @@ import {
     AgentCommand,
     OutputStyleCommand,
     ContextCommand,
-    McpCommand
+    McpCommand,
+    ModelCommand,
+    RewindCommand
 } from './core/commands/index.js';
 
 const require = createRequire(import.meta.url);
@@ -57,6 +59,7 @@ program
     .command('start')
     .description('Start the agent session')
     .option('--dangerously-skip-permissions', 'Skip permission checks for tool execution')
+    .option('--resume', 'Resume the last session')
     .action(async (options) => {
         const isDev = process.env.NODE_ENV === 'development';
         if (options.dangerouslySkipPermissions) {
@@ -74,6 +77,22 @@ program
         const orchestrator = new Orchestrator();
         await orchestrator.init();
 
+        if (options.resume) {
+            try {
+                const resumed = await orchestrator.resumeLastSession();
+                if (resumed) {
+                    console.log(chalk.green(`\nWelcome back! Resumed session: ${resumed.title}`));
+                    // Replay history?
+                    // Maybe just show last few messages?
+                    // For now just confirming resume.
+                } else {
+                    console.log(chalk.yellow("\nNo previous session found to resume. Starting new session."));
+                }
+            } catch (e: any) {
+                console.error(chalk.red(`Failed to resume session: ${e.message}`));
+            }
+        }
+
         const historyManager = new HistoryManager();
         await historyManager.init();
 
@@ -86,6 +105,8 @@ program
         commandRegistry.register(new OutputStyleCommand());
         commandRegistry.register(new ContextCommand());
         commandRegistry.register(new McpCommand());
+        commandRegistry.register(new ModelCommand(orchestrator));
+        commandRegistry.register(new RewindCommand(orchestrator));
 
         // Permission Handler
         if (!options.dangerouslySkipPermissions) {

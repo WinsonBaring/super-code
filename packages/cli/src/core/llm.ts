@@ -22,9 +22,15 @@ export interface LLMProvider {
         messages: Message[],
         tools?: ToolDefinition[]
     ): AsyncGenerator<StreamChunk, GenerationResult, void>;
+
+    setModel(modelName: string): void;
 }
 
 export class MockLLMProvider implements LLMProvider {
+    setModel(modelName: string): void {
+        console.log(`[MockLLM] Switching to model: ${modelName}`);
+    }
+
     async generate(messages: Message[], tools?: ToolDefinition[]): Promise<GenerationResult> {
         const lastMsg = messages[messages.length - 1];
         return {
@@ -56,6 +62,10 @@ export class GoogleGenAIProvider implements LLMProvider {
 
     constructor(apiKey: string, modelName: string = 'gemini-1.5-pro') {
         this.genAI = new GoogleGenerativeAI(apiKey);
+        this.modelName = modelName;
+    }
+
+    setModel(modelName: string): void {
         this.modelName = modelName;
     }
 
@@ -138,6 +148,10 @@ export class OpenAIProvider implements LLMProvider {
 
     constructor(apiKey: string, modelName: string = 'gpt-4o') {
         this.openai = new OpenAI({ apiKey });
+        this.modelName = modelName;
+    }
+
+    setModel(modelName: string): void {
         this.modelName = modelName;
     }
 
