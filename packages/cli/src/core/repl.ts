@@ -93,6 +93,9 @@ export class ShellRepl extends EventEmitter {
 
         this.rl.close();
         (this.rl as any) = null;
+        if (process.stdin.isTTY) {
+            process.stdin.setRawMode(false);
+        }
     }
 
     private async handleLine(line: string) {

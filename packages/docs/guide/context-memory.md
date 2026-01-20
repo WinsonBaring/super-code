@@ -8,7 +8,7 @@ Type `/context` to open the interactive dashboard:
 
 - **📊 View Usage Stats**: Real-time visual bars of token usage.
 - **📜 Inspect Full History**: Scroll through every message in the current session, color-coded by role.
-- **💾 Export to File**: Instantly save the entire session log to `.super-code/data/context/`.
+- **💾 Export/Extract Data**: Instantly save the entire session log (System Prompt + History) to `.super-code/data/context/` as a structured JSON file.
 - **🔄 Refresh**: Update stats without exiting.
 
 ## Logic Visualization (LangGraph)

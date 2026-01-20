@@ -1,15 +1,15 @@
 import { Command } from './types.js';
 import { Orchestrator } from '../orchestrator.js';
 import chalk from 'chalk';
-import inquirer from 'inquirer';
 import * as fs from 'fs';
 import * as path from 'path';
+import readline from 'node:readline';
 
 export class ContextCommand implements Command {
     name = 'context';
     description = 'Interactive Context Explorer';
 
-    async execute(orchestrator: Orchestrator, args: string[]): Promise<void> { // Removed unused args
+    async execute(orchestrator: Orchestrator, args: string[]): Promise<void> {
         const agent = orchestrator.getActiveAgent();
         if (!agent) {
             console.log(chalk.yellow("No active agent."));
@@ -17,39 +17,111 @@ export class ContextCommand implements Command {
         }
 
         while (true) {
-            console.clear();
-            this.showStats(agent); // Always show stats at the top
+            const action = await this.showMenu(agent);
 
-            const { action } = await inquirer.prompt([{
-                type: 'list',
-                name: 'action',
-                message: 'Context Explorer Options:',
-                choices: [
-                    { name: '🔄 Refresh Stats', value: 'refresh' },
-                    { name: '📜 Inspect Full History', value: 'history' },
-                    { name: '💾 Export Context to File', value: 'export' },
-                    { name: '↩  Exit', value: 'exit' }
-                ]
-            }]);
+            if (action === 'exit') {
+                console.log(chalk.gray("Returning to chat..."));
+                break;
+            }
 
-            if (action === 'exit') break;
-            if (action === 'refresh') continue;
+            if (action === 'refresh') {
+                continue;
+            }
 
             if (action === 'history') {
                 this.inspectHistory(agent);
-                await this.pause();
+                await this.waitForKey("Press any key to return...");
             }
 
             if (action === 'export') {
                 await this.exportContext(agent);
-                await this.pause();
+                await this.waitForKey("Press any key to return...");
             }
         }
     }
 
+    private async showMenu(agent: any): Promise<string> {
+        const options = [
+            { name: '🔄 Refresh Stats', value: 'refresh' },
+            { name: '📜 Inspect Full History', value: 'history' },
+            { name: '💾 Export/Extract Data (JSON)', value: 'export' },
+            { name: '↩  Back to Chat', value: 'exit' }
+        ];
+
+        let selectedIndex = 0;
+
+        // Enable raw mode
+        if (process.stdin.isTTY) process.stdin.setRawMode(true);
+        process.stdin.resume();
+        process.stdin.setEncoding('utf8');
+
+        return new Promise<string>((resolve) => {
+            const render = () => {
+                // Clear console securely
+                process.stdout.write('\x1B[2J\x1B[0f');
+
+                // Show Header
+                this.showStats(agent);
+                console.log(chalk.gray('─'.repeat(50)));
+                console.log(chalk.bold(' Context Explorer Options (Use Arrow Keys + Enter)'));
+                console.log(chalk.gray('─'.repeat(50)));
+
+                // Render Options
+                options.forEach((opt, idx) => {
+                    if (idx === selectedIndex) {
+                        console.log(chalk.blue(`❯ ${opt.name}`));
+                    } else {
+                        console.log(`  ${opt.name}`);
+                    }
+                });
+                console.log('\n');
+            };
+
+            const cleanup = () => {
+                if (process.stdin.isTTY) process.stdin.setRawMode(false);
+                process.stdin.removeListener('data', handler);
+            };
+
+            const handler = (key: Buffer) => {
+                const keyStr = key.toString();
+
+                // Ctrl+C
+                if (keyStr === '\u0003') {
+                    cleanup();
+                    resolve('exit');
+                    return;
+                }
+
+                // Up Arrow
+                if (keyStr === '\u001b[A') {
+                    selectedIndex = (selectedIndex - 1 + options.length) % options.length;
+                    render();
+                    return;
+                }
+
+                // Down Arrow
+                if (keyStr === '\u001b[B') {
+                    selectedIndex = (selectedIndex + 1) % options.length;
+                    render();
+                    return;
+                }
+
+                // Enter / Return
+                if (keyStr === '\r' || keyStr === '\n') {
+                    cleanup();
+                    resolve(options[selectedIndex].value);
+                    return;
+                }
+            };
+
+            process.stdin.on('data', handler);
+            render();
+        });
+    }
+
     private showStats(agent: any) {
         const config = agent.getConfig();
-        console.log(chalk.bold(`\nAgent: ${chalk.cyan(config.name)}`));
+        console.log(chalk.bold(`Agent: ${chalk.cyan(config.name)}`));
 
         const stats = agent.getContextStats();
         const barWidth = 40;
@@ -59,17 +131,13 @@ export class ContextCommand implements Command {
 
         const bar = chalk.blue('█'.repeat(usedChars)) + chalk.gray('░'.repeat(emptyChars));
 
-        console.log(chalk.bold(`Context Usage`));
-        console.log(`${bar} ${usedPercent}%`);
-        console.log(chalk.gray(`${stats.totalTokens.toLocaleString()} / ${stats.maxTokens.toLocaleString()} tokens`));
-
-        console.log(chalk.bold(`Breakdown:`));
-        console.log(`  • Rules & System:   ${chalk.cyan(stats.systemPercent + '%')} (${stats.systemTokens.toLocaleString()} tokens)`);
-        console.log(`  • Conversation:     ${chalk.green(stats.historyPercent + '%')} (${stats.historyTokens.toLocaleString()} tokens)`);
-        console.log(chalk.gray('──────────────────────────────────────────\n'));
+        console.log(`Usage: ${bar} ${usedPercent}%`);
+        console.log(chalk.gray(`       ${stats.totalTokens.toLocaleString()} / ${stats.maxTokens.toLocaleString()} tokens`));
     }
 
     private inspectHistory(agent: any) {
+        // Clear screen first for better view
+        process.stdout.write('\x1B[2J\x1B[0f');
         console.log(chalk.bold("\n--- Full Conversation History ---\n"));
         const messages = agent.getHistory();
 
@@ -93,11 +161,20 @@ export class ContextCommand implements Command {
     private async exportContext(agent: any) {
         const history = agent.getHistory();
         const stats = agent.getContextStats();
+        const config = agent.getConfig();
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const filename = `context_dump_${timestamp}.md`;
 
-        // Ensure export dir exists
-        const projectRoot = process.cwd(); // Assuming CWD is project root
+        // Export as JSON for structured data
+        const exportData = {
+            timestamp: new Date().toISOString(),
+            agent: config.name,
+            systemPrompt: agent.getSystemPrompt ? agent.getSystemPrompt() : "N/A",
+            stats: stats,
+            history: history
+        };
+
+        const filename = `context_dump_${timestamp}.json`;
+        const projectRoot = process.cwd();
         const exportDir = path.join(projectRoot, '.super-code', 'data', 'context');
 
         if (!fs.existsSync(exportDir)) {
@@ -106,27 +183,22 @@ export class ContextCommand implements Command {
 
         const filePath = path.join(exportDir, filename);
 
-        let fileContent = `# Context Dump: ${new Date().toISOString()}\n\n`;
-        fileContent += `## Stats\n`;
-        fileContent += `- Total Tokens: ${stats.totalTokens}\n`;
-        fileContent += `- Utilization: ${stats.totalPercent}%\n\n`;
-
-        fileContent += `## Conversation\n`;
-        history.forEach((msg: any) => {
-            fileContent += `### ${msg.role.toUpperCase()}\n`;
-            fileContent += typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content, null, 2);
-            fileContent += `\n\n---\n\n`;
-        });
-
-        fs.writeFileSync(filePath, fileContent);
-        console.log(chalk.green(`\n✅ Context exported to: ${chalk.underline(filePath)}`));
+        fs.writeFileSync(filePath, JSON.stringify(exportData, null, 2));
+        console.log(chalk.green(`\n✅ Data exported to: ${chalk.underline(filePath)}`));
     }
 
-    private async pause() {
-        await inquirer.prompt([{
-            type: 'input',
-            name: 'continue',
-            message: 'Press Enter to continue...'
-        }]);
+    private async waitForKey(message: string): Promise<void> {
+        console.log(chalk.dim(`\n${message}`));
+        if (process.stdin.isTTY) process.stdin.setRawMode(true);
+        process.stdin.resume();
+
+        return new Promise<void>(resolve => {
+            const handler = (key: Buffer) => {
+                if (process.stdin.isTTY) process.stdin.setRawMode(false);
+                process.stdin.removeListener('data', handler);
+                resolve();
+            };
+            process.stdin.once('data', handler);
+        });
     }
 }
