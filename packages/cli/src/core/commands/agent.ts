@@ -253,96 +253,169 @@ export class AgentCommand implements Command {
             console.log(chalk.gray("\nGenerating agent configuration..."));
 
             try {
-                const availableTools = await orchestrator.getAvailableTools();
-                const toolListStr = availableTools.map(t => t.name).join(', ');
+                const config = await this.generateAgentConfig(orchestrator, description);
 
-                const prompt = `
-                    You are an expert agent architect.
-                    Create a configuration for an AI agent based on this description: "${description}".
-                    
-                    Return a valid JSON object with:
-                    - name: string (short, unique, kebab-case)
-                    - description: string (one line summary)
-                    - systemPrompt: string (comprehensive instructions)
-                    - recommendedTools: string[] (list of 3-5 tool names that would be useful from the available tools: [${toolListStr}])
-                `;
-
-                const responseText = await orchestrator.generateText(prompt);
-                const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-                if (!jsonMatch) throw new Error("Failed to generate valid JSON");
-
-                const config = JSON.parse(jsonMatch[0]);
-
-                // Validate tools
-                if (config.recommendedTools && Array.isArray(config.recommendedTools)) {
-                    const availableToolNames = new Set(availableTools.map(t => t.name));
-                    config.recommendedTools = config.recommendedTools.filter((t: string) => availableToolNames.has(t));
-                }
-
-                // Determine Scope
-                let scope: 'global' | 'project' = 'global';
-                let projectId: string | undefined = orchestrator.currentProjectId || undefined;
-
-                if (projectId) {
-                    // Use autocomplete for consistent UI and searchability
-                    const selection = await autocomplete({
-                        message: 'Select Agent Scope',
+                // 2. Select Model
+                let selectedModel = 'gpt-4o'; // Default
+                try {
+                    this.disableTabNav();
+                    const modelAnswer = await autocomplete({
+                        message: 'Select Model',
                         source: async (input) => {
-                            const term = input?.toLowerCase() || '';
-                            const choices = [
-                                { name: '👤 User Level (Global)', value: 'global', description: 'Available in all projects' },
-                                { name: '📂 Project Level', value: 'project', description: 'Available only in this project' }
+                            const models = [
+                                { value: 'gpt-4o', name: 'GPT-4o (Default)' },
+                                { value: 'gpt-4-turbo', name: 'GPT-4 Turbo' },
+                                { value: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro' },
+                                { value: 'claude-3-5-sonnet', name: 'Claude 3.5 Sonnet' }
                             ];
-                            return choices.filter(c => c.name.toLowerCase().includes(term));
+                            if (!input) return models;
+                            return models.filter(m => m.name.toLowerCase().includes(input.toLowerCase()));
                         }
                     });
-
-                    if (!selection) return; // Cancelled
-                    scope = selection as 'global' | 'project';
-
-                    if (scope === 'global') projectId = undefined;
+                    selectedModel = modelAnswer;
+                } finally {
+                    this.enableTabNav();
                 }
 
-                const { confirm } = await inquirer.prompt([{
-                    type: 'confirm',
-                    name: 'confirm',
-                    message: `Save agent '${config.name}' to ${scope === 'global' ? 'User Level' : 'Project Level'}?`,
-                    default: true
-                }]);
+                console.log(chalk.gray('\nGenerating agent configuration...'));
 
-                if (confirm) {
-                    // projectId is already set correctly based on scope selection above
 
-                    const savedPath = await orchestrator.saveAgent({
-                        id: randomUUID(),
-                        name: config.name,
-                        description: config.description,
-                        role: 'assistant',
-                        scope: scope,
-                        projectId: projectId,
-                        systemPrompt: config.systemPrompt,
-                        tools: config.recommendedTools,
-                        modelConfig: { implementationModel: 'gemini-1.5-pro' },
-                        createdAt: Date.now(),
-                        updatedAt: Date.now()
+                config.modelConfig = { implementationModel: selectedModel };
+
+                // 3. Select Scope
+                let scope: 'global' | 'project' = 'project'; // Default
+
+                try {
+                    this.disableTabNav();
+                    const scopeAnswer = await autocomplete({
+                        message: 'Select Agent Scope',
+                        source: async (input) => {
+                            const choices = [
+                                { value: 'project', name: '📂 Project Level' },
+                                { value: 'global', name: '👤 User Level (Global)' }
+                            ];
+                            if (!input) return choices;
+                            return choices.filter(c => c.name.toLowerCase().includes(input.toLowerCase()));
+                        }
                     });
-                    console.log(chalk.green(`Agent '${config.name}' saved!`));
-                    console.log(chalk.gray(`Location: ${savedPath}`));
+                    scope = scopeAnswer as 'global' | 'project';
+                } finally {
+                    this.enableTabNav();
+                }
 
-                    // Optional: Switch immediately
-                    const { switchNow } = await inquirer.prompt([{ type: 'confirm', name: 'switchNow', message: 'Switch to this agent now?', default: true }]);
-                    if (switchNow) {
-                        try {
-                            orchestrator.setActiveAgent(config.name);
-                            console.log(chalk.green(`Switched to ${config.name}`));
-                        } catch (e: any) { console.error(chalk.red(e.message)); }
+                config.scope = scope;
+
+                // Handle projectId
+                if (scope === 'project') {
+                    config.projectId = orchestrator.currentProjectId;
+                } else {
+                    config.projectId = undefined;
+                }
+
+                // 4. Confirmation / Rename Loop
+                while (true) {
+                    let action = 'save';
+                    try {
+                        this.disableTabNav();
+                        action = await autocomplete({
+                            message: `Agent '${chalk.cyan(config.name)}' ready. (${scope === 'global' ? 'Global' : 'Project'}, ${config.modelConfig?.implementationModel || 'default'})`,
+                            source: async (input) => {
+                                const choices = [
+                                    { value: 'save', name: '✅ Save and Continue' },
+                                    { value: 'rename', name: '✏️  Rename' },
+                                    { value: 'cancel', name: '❌ Cancel' }
+                                ];
+                                if (!input) return choices;
+                                return choices.filter(c => c.name.toLowerCase().includes(input.toLowerCase()));
+                            }
+                        });
+                    } finally {
+                        this.enableTabNav();
+                    }
+
+                    if (action === 'cancel') {
+                        console.log(chalk.yellow('Agent creation cancelled.'));
+                        return;
+                    } else if (action === 'rename') {
+                        const { newName } = await inquirer.prompt([{
+                            type: 'input',
+                            name: 'newName',
+                            message: 'Enter new name:',
+                            default: config.name,
+                            validate: (input: string) => input.length > 0 || 'Name cannot be empty'
+                        }]);
+                        config.name = newName;
+                        // Loop continues...
+                    } else {
+                        // Save
+                        // Ensure required fields
+                        config.id = config.id || randomUUID();
+                        config.createdAt = config.createdAt || Date.now();
+                        config.updatedAt = Date.now();
+                        config.role = config.role || 'assistant';
+
+                        const savePath = await orchestrator.saveAgent(config);
+                        console.log(chalk.green(`Agent '${config.name}' saved!`));
+                        // console.log(chalk.gray(`Location: ${savePath}`));
+
+                        // Optional: Switch immediately
+                        const { switchNow } = await inquirer.prompt([{
+                            type: 'confirm',
+                            name: 'switchNow',
+                            message: 'Switch to this agent now?',
+                            default: true
+                        }]);
+
+                        if (switchNow) {
+                            try {
+                                orchestrator.setActiveAgent(config.name);
+                                console.log(chalk.green(`Switched to ${config.name}`));
+                            } catch (e: any) { console.error(chalk.red(e.message)); }
+                        }
+                        break;
                     }
                 }
             } catch (e: any) {
                 console.error(chalk.red("Generation failed: " + e.message));
             }
         } finally {
-            this.enableTabNav(); // Re-enable navigation
+            this.enableTabNav();
         }
+    }
+
+    private async generateAgentConfig(orchestrator: Orchestrator, description: string): Promise<any> {
+        const availableTools = await orchestrator.getAvailableTools();
+        const toolListStr = availableTools.map(t => t.name).join(', ');
+
+        const prompt = `
+            You are an expert agent architect.
+            Create a configuration for an AI agent based on this description: "${description}".
+
+            Return a valid JSON object with:
+            - name: string (short, unique, kebab-case)
+            - description: string (one line summary)
+            - systemPrompt: string (comprehensive instructions)
+            - recommendedTools: string[] (list of 3-5 tool names that would be useful from the available tools: [${toolListStr}])
+        `;
+
+        const responseText = await orchestrator.generateText(prompt);
+        const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) throw new Error("Failed to generate valid JSON");
+
+        const config = JSON.parse(jsonMatch[0]);
+
+        // Validate tools
+        if (config.recommendedTools && Array.isArray(config.recommendedTools)) {
+            const availableToolNames = new Set(availableTools.map(t => t.name));
+            config.recommendedTools = config.recommendedTools.filter((t: string) => availableToolNames.has(t));
+        }
+
+        return {
+            name: config.name,
+            description: config.description,
+            systemPrompt: config.systemPrompt,
+            tools: config.recommendedTools,
+            role: 'assistant'
+        };
     }
 }
