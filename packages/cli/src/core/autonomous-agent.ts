@@ -277,7 +277,7 @@ export class AutonomousAgent extends BaseAgent {
                 const output = chunk[nodeName];
 
                 if (nodeName === 'planning') {
-                    if (output && output.plan && process.env.DEBUG === 'true') {
+                    if (output && output.plan) {
                         yield `\n\x1b[35m[Planning]\x1b[39m ${output.plan}\n`;
                     }
                 }
@@ -288,13 +288,9 @@ export class AutonomousAgent extends BaseAgent {
                         if (critique) {
                             // Safely access retryCount if it exists, or fallback to unknown
                             const count = output.retryCount !== undefined ? output.retryCount : '?';
-                            if (process.env.DEBUG === 'true') {
-                                yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning... (Cnt: ${count})\n`;
-                            }
+                            yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning... (Cnt: ${count})\n`;
                         } else {
-                            if (process.env.DEBUG === 'true') {
-                                yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
-                            }
+                            yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
                         }
                     }
                 }
