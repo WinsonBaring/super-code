@@ -3,7 +3,7 @@ import { AutonomousAgent } from './autonomous-agent.js';
 import { LLMProvider, MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
 import { StorageService } from './storage.js';
 import chalk from 'chalk';
-import { Session, AgentConfig, ToolDefinition } from './types.js';
+import { Session, SessionMetadata, AgentConfig, ToolDefinition } from './types.js';
 import { ConfigLoader, AppConfig } from '../config/loader.js';
 import { McpClientManager } from '../mcp/client.js';
 import { ContextEngine } from './context-engine.js';
@@ -444,54 +444,55 @@ export class Orchestrator {
         return session;
     }
 
-    public async loadSession(projectId: string, sessionId: string): Promise<Session['messages']> {
-        const session = await this.storage.getSession(projectId, sessionId);
-        if (!session) throw new Error(`Session ${sessionId} not found`);
+    public async loadSession(sessionId: string): Promise<Session | null> {
+        if (!this._currentProjectId) return null;
 
-        if (this._currentProjectId === projectId) { // Only set if it's the current project
-            this.currentSessionId = sessionId;
-            if (this.defaultAgent) this.defaultAgent.setHistory(session.messages);
+        const session = await this.storage.getSession(this._currentProjectId, sessionId);
+        if (session) {
+            this.currentSessionId = session.id;
+            await this.loadSessionState(session);
+            return session;
         }
-        return session.messages;
+        return null;
     }
 
     public async resumeLastSession(): Promise<Session | null> {
-        if (!this._currentProjectId) {
-            // Ensure project first (defaults to first or creates default)
-            await this.ensureProjectAndSession();
-            // ensureProjectAndSession creates a NEW session if currentSessionId is null.
-            // We want to avoid that if we are trying to resume.
-            // So we need to duplicate just the project logic.
-        }
-
-        // Let's refactor ensureProjectAndSession slightly or just handle project init here.
         if (!this._currentProjectId) {
             const projects = await this.listProjects();
             if (projects.length > 0) {
                 await this.selectProject(projects[0].id);
             } else {
-                return null; // No project, no session
+                return null;
             }
         }
 
         const sessions = await this.storage.listSessions(this._currentProjectId!);
         if (sessions.length === 0) return null;
 
-        // Sort by updatedAt desc
-        sessions.sort((a, b) => b.updatedAt - a.updatedAt);
         const lastSessionMeta = sessions[0];
+        const lastSession = await this.storage.getSession(this._currentProjectId!, lastSessionMeta.id);
 
-        // Load full session to get messages
-        const fullSession = await this.storage.getSession(this._currentProjectId!, lastSessionMeta.id);
-        if (!fullSession) return null;
-
-        await this.loadSession(this._currentProjectId!, fullSession.id);
-        return fullSession;
+        if (lastSession) {
+            this.currentSessionId = lastSession.id;
+            await this.loadSessionState(lastSession);
+            return lastSession;
+        }
+        return null;
     }
 
-    public async listSessions() { // This method signature is kept from original, but new getSessions takes projectId
+    public async listRecentSessions(): Promise<SessionMetadata[]> {
         if (!this._currentProjectId) return [];
         return this.storage.listSessions(this._currentProjectId);
+    }
+
+    private async loadSessionState(session: Session) {
+        if (!this.defaultAgent) return;
+
+        if (session.messages) {
+            this.defaultAgent.setHistory(session.messages);
+        }
+
+        this.log(`[Orchestrator] Loaded session ${session.id}`);
     }
 
     public getSessionHistory(): import('./types.js').Message[] {
@@ -664,8 +665,7 @@ export class Orchestrator {
 
     public async getContexts() {
         if (!this._currentProjectId) return {};
-        return this.storage.getContexts(this._currentProjectId); // fallback to storage directly to avoid contextEngine interface issues if any
-        // return this.contextEngine.getContexts(this._currentProjectId); // Prefer this if ContextEngine is updated
+        return this.storage.getContexts(this._currentProjectId);
     }
 
     public async createContext(name: string, content: string) {
@@ -685,7 +685,6 @@ export class Orchestrator {
 
     public async addContextToSession(sessionId: string, contextId: string) {
         if (!this._currentProjectId) throw new Error("No project selected");
-        // ... (Session manipulation logic same as before)
         const session = await this.storage.getSession(this._currentProjectId, sessionId);
         if (!session) throw new Error("Session not found");
         if (!session.contextIds.includes(contextId)) {
@@ -711,18 +710,12 @@ export class Orchestrator {
     }
 
     public async createProject(name: string, path?: string, initGit: boolean = false) {
-        // If path is provided, ensure it exists? Storage service handles metadata.
-        // If initGit is true and path is provided, run git init
         if (initGit && path) {
             try {
-                // Check if .git exists first?
-                // git init is safe to run even if re-initializing, but let's be clean.
                 console.log(`[Orchestrator] Initializing Git in ${path}`);
                 await execAsync('git init', { cwd: path });
             } catch (error) {
                 console.error("[Orchestrator] Failed to init git:", error);
-                // Don't fail project creation? Or do? 
-                // Let's log and continue, maybe marked in metadata.
             }
         }
 
@@ -745,7 +738,6 @@ export class Orchestrator {
         this._currentProjectId = projectId;
         this.currentSessionId = null;
 
-        // Reload config for this project
         await this.reloadConfig(projectId);
 
         if (this.defaultAgent) {

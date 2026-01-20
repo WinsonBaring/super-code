@@ -9,3 +9,4 @@ export * from './model.js';
 export * from './rewind.js';
 export * from './mode.js';
 export * from './graph.js';
+export * from './resume.js';

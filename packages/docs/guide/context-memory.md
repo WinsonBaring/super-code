@@ -34,3 +34,11 @@ If the conversation grows too large and hits the model's limit (Context Window E
 4.  **Retry** the failed action immediately.
 
 This allows the agent to work indefinitely on complex tasks while retaining "long-term memory" of what it has done.
+
+## Session Management
+
+Stay organized by switching between different sessions for different tasks.
+
+- **Resume Latest**: `npm start --continue` automatically picks up your last active session.
+- **Interactive Menu**: `npm start --resume` shows a list of recent sessions to choose from.
+- **Switch Anywhere**: Type `/resume` during a chat to switch sessions without restarting.
