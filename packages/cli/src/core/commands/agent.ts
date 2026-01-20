@@ -277,40 +277,34 @@ export class AgentCommand implements Command {
                 config.recommendedTools = config.recommendedTools.filter((t: string) => availableToolNames.has(t));
             }
 
+            // Determine Scope
+            let scope: 'global' | 'project' = 'global';
+            let projectId: string | undefined = orchestrator.currentProjectId || undefined;
+
+            if (projectId) {
+                const { selectedScope } = await inquirer.prompt([{
+                    type: 'list',
+                    name: 'selectedScope',
+                    message: 'Select Agent Scope:',
+                    choices: [
+                        { name: '👤 User Level (Global)', value: 'global' },
+                        { name: '📂 Project Level', value: 'project' }
+                    ],
+                    default: 'project'
+                }]);
+                scope = selectedScope;
+                if (scope === 'global') projectId = undefined;
+            }
+
             const { confirm } = await inquirer.prompt([{
                 type: 'confirm',
                 name: 'confirm',
-                message: `Save agent '${config.name}'?`,
+                message: `Save agent '${config.name}' to ${scope === 'global' ? 'User Level' : 'Project Level'}?`,
                 default: true
             }]);
 
             if (confirm) {
-                let scope: 'global' | 'project' = 'global';
-                let projectId: string | undefined = orchestrator.currentProjectId || undefined;
-
-                // If inside a project, ask for scope preference
-                if (projectId) {
-                    const { selectedScope } = await inquirer.prompt([{
-                        type: 'list',
-                        name: 'selectedScope',
-                        message: 'Where should this agent be stored?',
-                        choices: [
-                            { name: '🌍 Global (User Level - Available everywhere)', value: 'global' },
-                            { name: '📂 Project (This Project - Available only here)', value: 'project' }
-                        ],
-                        default: 'project'
-                    }]);
-                    scope = selectedScope;
-
-                    // If global chosen even when in project, clear projectId for the agent record
-                    if (scope === 'global') {
-                        projectId = undefined;
-                    }
-                } else {
-                    // Not in a project -> Default to global
-                    scope = 'global';
-                    projectId = undefined;
-                }
+                // projectId is already set correctly based on scope selection above
 
                 const savedPath = await orchestrator.saveAgent({
                     id: randomUUID(),
