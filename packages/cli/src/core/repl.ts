@@ -151,9 +151,24 @@ export class ShellRepl extends EventEmitter {
 
         // 1. SLASH MENU MODE
         if (this.slashMenuOpen && this.filteredCommands.length > 0) {
-            // Render Command List
-            const menuLines = this.filteredCommands.slice(0, 5).map((cmd, idx) => {
-                const prefix = idx === this.slashMenuSelectionIndex ? chalk.blue('❯ ') : '  ';
+            // Render Command List with Sliding Window
+            const pageSize = 5;
+            let startIdx = 0;
+
+            if (this.slashMenuSelectionIndex >= pageSize) {
+                startIdx = this.slashMenuSelectionIndex - (pageSize - 1);
+            }
+
+            // Ensure we don't scroll past the end (though selection index logic prevents this mostly)
+            const endIdx = Math.min(startIdx + pageSize, this.filteredCommands.length);
+
+            const visibleCommands = this.filteredCommands.slice(startIdx, endIdx);
+
+            const menuLines = visibleCommands.map((cmd, outputIdx) => {
+                // actual index in the full list
+                const actualIdx = startIdx + outputIdx;
+
+                const prefix = actualIdx === this.slashMenuSelectionIndex ? chalk.blue('❯ ') : '  ';
                 const cmdStr = chalk.bold(cmd.name.padEnd(15));
                 const desc = chalk.gray(cmd.description || '');
                 let line = `${prefix}${cmdStr} ${desc}`;
@@ -164,9 +179,19 @@ export class ShellRepl extends EventEmitter {
                     line = `${prefix}${chalk.bold(cmd.name.padEnd(15))} ${chalk.gray(truncDesc)}`;
                 }
 
-                return idx === this.slashMenuSelectionIndex ? chalk.bgBlackBright(line) : line;
+                return actualIdx === this.slashMenuSelectionIndex ? chalk.bgBlackBright(line) : line;
             });
-            // Separator for menu? Maybe just space.
+
+            // Add scroll indicators if needed
+            if (startIdx > 0) {
+                // Maybe add a ^ indicator at top? 
+                // For simplicity, just the list.
+            }
+            if (endIdx < this.filteredCommands.length) {
+                // menuLines.push(chalk.gray('  ...')); 
+                // Don't expand height strictly, just keep the window.
+            }
+
             return menuLines.join('\n');
         }
 
