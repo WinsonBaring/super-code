@@ -21,7 +21,8 @@ import {
     RewindCommand,
     ModeCommand,
     GraphCommand,
-    ResumeCommand
+    ResumeCommand,
+    PluginCommand
 } from './core/commands/index.js';
 
 const require = createRequire(import.meta.url);
@@ -34,20 +35,13 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Try to load .env from multiple locations
 import os from 'os';
-// 1. Project-specific (.env in CWD) - handled by default dotenv.config()
-// 1. Project-specific (.env in CWD) - handled by default dotenv.config()
+
+// Config Loading
 // @ts-ignore
 dotenv.config({ quiet: true });
-
-// 2. Global User Config (~/.super-code/.env)
-// 2. Global User Config (~/.super-code/.env)
 // @ts-ignore
 dotenv.config({ path: path.join(os.homedir(), '.super-code', '.env'), quiet: true });
-
-// 3. Package default (fallback)
-// 3. Package default (fallback)
 // @ts-ignore
 dotenv.config({ path: path.resolve(__dirname, '.env'), quiet: true });
 
@@ -65,13 +59,11 @@ program
     .option('--resume', 'Interactive menu to resume a specific session')
     .option('--continue', 'Resume the latest session immediately')
     .action(async (options) => {
-        // ... permission check logic ...
         const isDev = process.env.NODE_ENV === 'development';
         if (options.dangerouslySkipPermissions) {
             console.log(chalk.red.bold('⚠️  WARNING: permission checks disabled via --dangerously-skip-permissions'));
         }
 
-        // Default PROJECT_PATH to CWD if not set
         if (!process.env.PROJECT_PATH) {
             process.env.PROJECT_PATH = process.cwd();
             if (process.env.DEBUG === 'true') {
@@ -82,23 +74,7 @@ program
         const orchestrator = new Orchestrator();
         await orchestrator.init();
 
-        // Ensure Project & Session Context *BEFORE* trying to resume/list
-        // Inspect Orchestrator's internal ensureProjectAndSession equivalent via private method access 
-        // OR rely on methods that check it internally.
-        // Actually orchestrator.init() doesn't ensure project/session, only ensureProjectAndSession() does
-        // but that method is private. 
-        // However, handleInput calls it.
-        // We need it initialized to list sessions.
-        // Let's expose it or call a public method that triggers it.
-        // `ensureProjectAndSession` is private. 
-        // But `createProject` / `selectProject` are public (via listProjects?).
-        // Let's manually ensure we have a project selected based on CWD or default.
-
-        // NOTE: We need to make sure orchestrator has a selected project to list sessions.
-        // Orchestrator.init() creates default agent but doesn't select project.
-        // We can check `orchestrator.currentProjectId`.
         if (!orchestrator.currentProjectId) {
-            // Basic logic to auto-select a project (similar to ensureProjectAndSession)
             const projects = await orchestrator.listProjects();
             if (projects.length > 0) {
                 await orchestrator.selectProject(projects[0].id);
@@ -145,10 +121,6 @@ program
                 }
             }
         } else {
-            // Default behavior: New Session (or existing default behavior)
-            // Prior implementation created new session automatically via handleInput lazy init.
-            // We can just let it lazy init, or be explicit.
-            // Let's be explicit: New Session if not resuming.
             await orchestrator.createSession("New Session");
         }
 
@@ -156,7 +128,7 @@ program
         await historyManager.init();
 
         const commandRegistry = new CommandRegistry();
-        // Register Commands
+
         commandRegistry.register(new HelpCommand(commandRegistry));
         commandRegistry.register(new ExitCommand());
         commandRegistry.register(new ClearCommand());
@@ -169,8 +141,8 @@ program
         commandRegistry.register(new ModeCommand(orchestrator));
         commandRegistry.register(new GraphCommand());
         commandRegistry.register(new ResumeCommand());
+        commandRegistry.register(new PluginCommand());
 
-        // Permission Handler
         if (!options.dangerouslySkipPermissions) {
             orchestrator.setPermissionHandler(async (name, args) => {
                 console.log(chalk.yellow(`\n[Permission Required] Tool: ${name}`));
@@ -199,9 +171,6 @@ program
             process.exit(0);
         });
 
-        // Command Execution Handler
-
-        // Command Execution Handler
         repl.on('command', async (userInput: string) => {
             const trimmed = userInput.trim();
             if (!trimmed) {
@@ -209,7 +178,6 @@ program
                 return;
             }
 
-            // Interactive Command Logic
             if (trimmed.startsWith('/')) {
                 const parts = trimmed.substring(1).split(' ');
                 const cmdName = parts[0];
@@ -218,18 +186,17 @@ program
                 const command = commandRegistry.get(cmdName);
                 if (command) {
                     try {
-                        repl.pause(); // Release stdin for inquirer
+                        repl.pause();
                         await command.execute(orchestrator, args);
                     } catch (err: any) {
                         console.error(chalk.red(`Error executing command '${cmdName}': ${err.message}`));
                     } finally {
-                        repl.resume(); // Reclaim stdin
+                        repl.resume();
                         repl.showPrompt();
                     }
                     return;
                 }
 
-                // Fallback to check Plugin commands (legacy check)
                 const pluginCmd = orchestrator.pluginRegistry.getCommand(cmdName);
                 if (pluginCmd) {
                     console.log(chalk.blue(`[Plugin] Executing command: ${cmdName}`));
@@ -253,21 +220,16 @@ program
                 return;
             }
 
-            // Normal Processing
-            // Normal Processing
             try {
-                // process.stdout.write(chalk.green('Agent: ')); // Removed per user request
                 const stream = orchestrator.handleInputStream(trimmed);
-
                 for await (const chunk of stream) {
                     process.stdout.write(chunk);
                 }
-                process.stdout.write('\n\n'); // Spacing after response
+                process.stdout.write('\n\n');
             } catch (error) {
                 console.error(chalk.red("Error processing request:"), error);
             }
 
-            // Ensure we are on a new line before forcing prompt redraw
             repl.showPrompt();
         });
 

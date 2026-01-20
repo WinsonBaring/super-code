@@ -14,19 +14,25 @@ interface AgentState {
     messages: BaseMessage[];
     originalGoal: string;
     iterations: number;
+    plan: string;
+    critique: string;
 }
 
 export class AutonomousAgent extends BaseAgent {
     private graph: any;
 
+    private graphBuilder?: import('./types.js').AgentGraphBuilder;
+
     constructor(
         config: AgentConfig,
-        llm: LLMProvider,
-        toolExecutor?: ToolExecutor,
+        llmProvider: LLMProvider,
+        toolExecutor: (name: string, args: any) => Promise<any>,
         lcChatModel?: ChatOpenAI,
-        lcTools?: StructuredTool[]
+        lcTools?: StructuredTool[],
+        graphBuilder?: import('./types.js').AgentGraphBuilder
     ) {
-        super(config, llm, toolExecutor, lcChatModel, lcTools);
+        super(config, llmProvider, toolExecutor, lcChatModel, lcTools);
+        this.graphBuilder = graphBuilder;
         this.initGraph();
     }
 
@@ -36,6 +42,18 @@ export class AutonomousAgent extends BaseAgent {
 
     private initGraph() {
         if (!this.lcChatModel || !this.lcTools) return;
+
+        // Custom Graph Builder Support
+        if (this.graphBuilder) {
+            try {
+                this.graph = this.graphBuilder(this.lcChatModel, this.lcTools, this.config.systemPrompt);
+                // console.log(chalk.blue(`[AutonomousAgent] Initialized custom graph from plugin.`));
+                return;
+            } catch (e: any) {
+                console.error(chalk.red(`[AutonomousAgent] Failed to build custom graph: ${e.message}`));
+                console.log(chalk.yellow(`[AutonomousAgent] Falling back to default Plan-Act-Verify graph.`));
+            }
+        }
 
         // Define Graph State Reducers
         const graphState = {
@@ -50,111 +68,79 @@ export class AutonomousAgent extends BaseAgent {
             iterations: {
                 reducer: (x: number, y: number) => x + y,
                 default: () => 0,
+            },
+            plan: {
+                reducer: (x: string, y: string) => y || x,
+                default: () => "",
+            },
+            critique: {
+                reducer: (x: string, y: string) => y || x,
+                default: () => "",
             }
         };
 
-        // Define Nodes
-        const shouldContinue = (state: AgentState) => {
-            const { messages, iterations } = state;
-            const lastMessage = messages[messages.length - 1];
+        // --- NODES ---
 
-            if (iterations > 50) { // Safety limit
-                return "end";
+        // 1. Planning Node
+        const planningNode = async (state: AgentState, config?: RunnableConfig) => {
+            const { originalGoal, critique } = state;
+
+            let systemMsg = "You are a pragmatic Technical Planner. Break down the user's request into a concise, actionable checklist of steps.";
+            if (critique) {
+                systemMsg += `\n\nPREVIOUS ATTEMPT FAILED. Critique: ${critique}\nAdjust the plan to address this failure.`;
             }
 
-            if (lastMessage instanceof AIMessage && lastMessage.tool_calls && lastMessage.tool_calls.length > 0) {
-                return "tools";
-            }
+            const activeModel = this.lcChatModel!;
+            const response = await activeModel.invoke([
+                new SystemMessage(systemMsg),
+                new HumanMessage(`Goal: ${originalGoal}`)
+            ], config);
 
-            // TODO: Add verification logic here using a "Verification" node or model check
-            // For now, if the model stops calling tools, we assume it thinks it's done.
-            return "end";
+            // We return the plan string and add it to history as a system note? 
+            // Better to just store it in state, and maybe inject it into context for the agent.
+            const planText = String(response.content);
+
+            return {
+                plan: planText,
+                // Add a message to history so the user/agent sees the plan
+                messages: [new AIMessage(`📋 **Current Plan**:\n${planText}`)]
+            };
         };
 
-        const callModel = async (state: AgentState, config?: RunnableConfig) => {
-            const { messages } = state;
+        // 2. Execution Node (The "Agent")
+        const agentNode = async (state: AgentState, config?: RunnableConfig) => {
+            const { messages, plan } = state;
 
-            // Inject Autonomous Prompt
             if (!this.lcChatModel) throw new Error("No model");
             if (!this.lcTools) throw new Error("No tools");
 
+            // Bind tools
             const model = this.lcChatModel.bindTools(this.lcTools);
 
-            // Check if we already have the autonomous system prompt
-            const hasAutoPrompt = messages.some(m => m instanceof SystemMessage && typeof m.content === 'string' && m.content.includes('Autonomous Mode'));
-            let messagesToContext = messages;
+            // Construct Context
+            // We inject the PLAN into the system prompt dynamicially
+            const systemPrompt =
+                `You are an Autonomous Agent. Execute the following plan:\n\n${plan}\n\n` +
+                `RULES:\n` +
+                `1. Use tools to execute steps.\n` +
+                `2. If a tool fails, retry with fixes.\n` +
+                `3. When you believe you are done with the ENTIRE plan, output "FINAL ANSWER".`;
 
-            if (!hasAutoPrompt) {
-                const autoSystemMsg = new SystemMessage(
-                    "You are in AUTONOMOUS MODE. Your goal is to complete the user's request fully.\n" +
-                    "RULES:\n" +
-                    "1. If a tool fails or returns an error, DO NOT STOP. Analyze the error, fix the command or code, and RETRY.\n" +
-                    "2. Do not excuse yourself or ask for permission to fix it. Just fix it.\n" +
-                    "3. You are expected to loop as many times as needed to solve the problem (up to 50 steps).\n" +
-                    "4. Only say 'I cannot do this' if it is physically impossible (e.g., missing credentials you can't get)."
-                );
-                messagesToContext = [autoSystemMsg, ...messages];
-            }
+            const messagesToContext = [
+                new SystemMessage(systemPrompt),
+                ...messages.filter(m => !(m instanceof SystemMessage)) // Filter old system prompts to avoid confusion
+            ];
 
-            try {
-                const response = await model.invoke(messagesToContext, config);
-                return {
-                    messages: [response],
-                    iterations: 1
-                };
-            } catch (error: any) {
-                // Check for context length error
-                const isContextError = error.message && (
-                    error.message.includes("context_length_exceeded") ||
-                    error.message.includes("maximum context length") ||
-                    error.code === 'context_length_exceeded'
-                );
+            const response = await model.invoke(messagesToContext, config);
 
-                if (isContextError) {
-                    console.log(chalk.red("[AutonomousAgent] Context Limit Exceeded! Attempting auto-compaction..."));
-                    await this.compactContext();
-
-                    // Retry ONCE with new compacted history
-                    // We need to fetch the new history which has been compacted in 'this.messages'
-                    // But we need to convert it to LangChain format or just use what we have?
-                    // getLangChainHistory() converts 'this.messages' (BaseAgent) to LangChain messages.
-
-                    const compactedHistory = this.getLangChainHistory();
-
-                    // Re-add System Prompt if we have one separate from history?
-                    // In BaseAgent, system prompt is in 'this.messages'.
-                    // getLangChainHistory() FILTERS OUT system prompt.
-                    // So we must manually re-add the Autonomous System Prompt.
-
-                    // Also check for user's original system prompt?
-                    // The 'messagesToContext' logic above added 'autoSystemMsg'.
-
-                    const newMessagesToContext = [
-                        // Re-add the specific Auto-Mode system prompt
-                        new SystemMessage(
-                            "You are in AUTONOMOUS MODE. Your goal is to complete the user's request fully.\n" +
-                            "RULES:\n" +
-                            "1. If a tool fails or returns an error, DO NOT STOP. Analyze the error, fix the command or code, and RETRY.\n" +
-                            "2. Do not excuse yourself or ask for permission to fix it. Just fix it.\n" +
-                            "3. You are expected to loop as many times as needed to solve the problem (up to 50 steps).\n" +
-                            "4. Only say 'I cannot do this' if it is physically impossible (e.g., missing credentials you can't get)."
-                        ),
-                        ...compactedHistory
-                    ];
-
-                    console.log(chalk.yellow("[AutonomousAgent] Retrying with compacted context..."));
-                    const response = await model.invoke(newMessagesToContext, config);
-                    return {
-                        messages: [response],
-                        iterations: 1
-                    };
-                }
-
-                throw error;
-            }
+            return {
+                messages: [response],
+                iterations: 1
+            };
         };
 
-        const callTools = async (state: AgentState, config?: RunnableConfig) => {
+        // 3. Tool Node
+        const toolsNode = async (state: AgentState, config?: RunnableConfig) => {
             const { messages } = state;
             const lastMessage = messages[messages.length - 1];
             if (!(lastMessage instanceof AIMessage) || !lastMessage.tool_calls) {
@@ -181,16 +167,80 @@ export class AutonomousAgent extends BaseAgent {
             return { messages: toolMessages };
         };
 
+        // 4. Verification Node
+        const verificationNode = async (state: AgentState, config?: RunnableConfig) => {
+            const { originalGoal, messages } = state;
+
+            // Extract the last few interaction results for context
+            // A simple "Critic" prompt
+            const systemMsg = "You are a QA Verification Specialist. Review the interaction history and determine if the user's original goal has been FULLY satisfied.";
+
+            const activeModel = this.lcChatModel!;
+            const response = await activeModel.invoke([
+                new SystemMessage(systemMsg),
+                ...messages.slice(-10), // Give last 10 messages context
+                new HumanMessage(`Original Goal: ${originalGoal}\n\nDid the agent succeed? If not, provide a critique. Start with 'Yes' or 'No'.`)
+            ], config);
+
+            const content = String(response.content);
+            const succeeded = content.toLowerCase().startsWith("yes");
+
+            if (succeeded) {
+                return { critique: "" };
+            } else {
+                return { critique: content };
+            }
+        };
+
+        // --- EDGES ---
+
+        const shouldContinue = (state: AgentState) => {
+            const { messages, iterations } = state;
+            const lastMessage = messages[messages.length - 1];
+
+            // Safety limit
+            if (iterations > 50) return "end";
+
+            // If tool calls, go to tools
+            if (lastMessage instanceof AIMessage && lastMessage.tool_calls && lastMessage.tool_calls.length > 0) {
+                return "tools";
+            }
+
+            // If agent says "FINAL ANSWER" (or effectively stops calling tools), we go to verification
+            // For simplicity, if no tools, we verify.
+            return "verification";
+        };
+
+        const postVerification = (state: AgentState) => {
+            const { critique } = state;
+            if (critique && critique.length > 0) {
+                // Logic: If critique exists, Re-Plan
+                // Only replan if we haven't looped too many times? 
+                return "planning";
+            }
+            return "end";
+        };
+
         // Build Graph
         const workflow = new StateGraph<AgentState>({ channels: graphState })
-            .addNode("agent", callModel)
-            .addNode("tools", callTools)
-            .addEdge(START, "agent")
+            .addNode("planning", planningNode)
+            .addNode("agent", agentNode)
+            .addNode("tools", toolsNode)
+            .addNode("verification", verificationNode)
+
+            // Flow
+            .addEdge(START, "planning")
+            .addEdge("planning", "agent")
             .addConditionalEdges("agent", shouldContinue, {
                 "tools": "tools",
+                "verification": "verification",
                 "end": END
             })
-            .addEdge("tools", "agent");
+            .addEdge("tools", "agent")
+            .addConditionalEdges("verification", postVerification, {
+                "planning": "planning",
+                "end": END
+            });
 
         this.graph = workflow.compile();
     }
@@ -228,6 +278,20 @@ export class AutonomousAgent extends BaseAgent {
 
             for await (const event of stream) {
                 for (const [node, values] of Object.entries(event)) {
+
+                    if (node === 'planning') {
+                        yield `\n\x1b[35m[Planning]\x1b[39m ${(values as any).plan}\n`;
+                    }
+
+                    if (node === 'verification') {
+                        const critique = (values as any).critique;
+                        if (critique) {
+                            yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning...\n`;
+                        } else {
+                            yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
+                        }
+                    }
+
                     if (node === 'agent') {
                         const lastMsg = (values as any).messages[(values as any).messages.length - 1];
                         if (lastMsg instanceof AIMessage) {

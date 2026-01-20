@@ -42,6 +42,7 @@ When the agent uses tools like `view_file` or `edit_file` on a file matching `**
 ## File Location
 
 - **Project Root**: `.super-code/rules/`
+- **Plugins**: `.super-code/plugins/<plugin-name>/rules/` (Automatically loaded)
 - **Extension**: Must be `.md`
 
 ## Troubleshooting

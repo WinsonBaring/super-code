@@ -1,12 +1,21 @@
 # Plugin System Guide
 
-The Super Code CLI supports a robust plugin system inspired by Claude Code, allowing users to extend functionality through custom commands, hooks, agents, and output styles.
+The Super Code CLI supports a robust plugin system inspired by Claude Code, allowing users to extend functionality through custom commands, hooks, agents, rules, and output styles.
+
+## Plugin Management (CLI)
+
+You can manage plugins directly from the CLI using the `/plugin` command.
+
+- **` /plugin install <git-url>`**: Install a plugin from a Git repository.
+  - Example: `/plugin install https://github.com/user/my-agent-plugin`
+- **`/plugin list`**: List all installed plugins.
+- **`/plugin remove <name>`**: Remove an installed plugin.
 
 ## Plugin Structure
 
-Plugins are located in:
-- Global: `~/.super-code/plugins/`
-- Project: `.super-code/plugins/`
+Plugins are installed to:
+- **Global**: `~/.super-code/plugins/`
+- **Project**: `.super-code/plugins/`
 
 Each plugin must have a `plugin.json` manifest.
 
@@ -18,8 +27,11 @@ my-plugin/
 │   └── hello.md
 ├── hooks/
 │   └── hooks.json
+├── rules/             <-- NEW
+│   └── coding-standards.md
 ├── agents/
-│   └── code-expert.yaml
+│   ├── code-expert.yaml
+│   └── custom-graph.ts <-- NEW (LangGraph)
 └── output-styles/
     └── pirate.json
 ```
@@ -35,23 +47,63 @@ my-plugin/
 }
 ```
 
-## 2. Custom Commands
+## 2. Shared Rules (Automatic)
 
-Add markdown files to `commands/`. The filename becomes the command (e.g., `hello.md` -> `/hello`).
+Any Markdown files placed in the `rules/` directory of a plugin are **automatically injected** into the System Prompt of ALL agents. This is the easiest way to share coding guidelines or compliance rules across teams.
 
-**`commands/hello.md`**:
+**`rules/typescript.md`**:
 ```markdown
----
-description: Says hello
----
-# Hello World from Plugin!
+# TypeScript Standards
+- Always use strict types.
+- No 'any'.
+```
+*Just installing the plugin makes these rules active.*
 
-This is a custom command output.
+## 3. Custom Agents (LangGraph)
+
+Plugins can define agents using simple YAML configuration or powerful TypeScript LangGraph builders.
+
+### YAML (Simple Prompts)
+**`agents/reviewer.yaml`**:
+```yaml
+name: reviewer
+role: assistant
+scope: project
+systemPrompt: "You are a code reviewer. Be critical."
+model: "gemini-1.5-pro"
 ```
 
-Usage: `/hello`
+### TypeScript (Advanced Logic)
+You can export a function that builds a LangGraph StateGraph.
 
-## 3. Hooks
+**`agents/custom-graph.ts`**:
+```typescript
+import { StateGraph, START, END } from "@langchain/langgraph";
+import { SystemMessage } from "@langchain/core/messages";
+
+export default function buildGraph(model: any, tools: any[], systemPrompt: string) {
+    const agentNode = async (state: any) => {
+        // Custom logic here...
+        return { messages: [/* response */] };
+    };
+
+    return new StateGraph({ /* ... */ })
+        .addNode("agent", agentNode)
+        .addEdge(START, "agent")
+        .compile();
+}
+```
+
+**Usage:**
+In your `config.yaml`:
+```yaml
+agents:
+  my-custom-agent:
+    mode: "autonomous"
+    implementation: "my-plugin:custom-graph" # points to the TS file
+```
+
+## 4. Hooks
 
 Intercept tool calls with `hooks/hooks.json`.
 
@@ -71,30 +123,16 @@ Intercept tool calls with `hooks/hooks.json`.
 }
 ```
 
-## 4. Agents (Sub-agents)
+## 5. Custom Commands
 
-Define custom agents in `agents/*.yaml`.
+Add markdown files to `commands/`. The filename becomes the command (e.g., `hello.md` -> `/hello`).
 
-**`agents/reviewer.yaml`**:
-```yaml
-name: reviewer
-role: assistant
-scope: project
-systemPrompt: "You are a code reviewer. Be critical."
-model: "gemini-1.5-pro"
+**`commands/hello.md`**:
+```markdown
+---
+description: Says hello
+---
+# Hello World from Plugin!
+
+This is a custom command output.
 ```
-
-## 5. Output Styles (Personalities)
-
-Define different personas in `output-styles/*.json`.
-
-**`output-styles/pirate.json`**:
-```json
-{
-  "name": "pirate",
-  "description": "Talks like a pirate",
-  "instructions": "You are a pirate. Respond to everything in pirate speak. Arrr!"
-}
-```
-
-Usage: `/output-style pirate`

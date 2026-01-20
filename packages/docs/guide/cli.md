@@ -16,18 +16,27 @@ See [Configuration](/guide/configuration) for details.
 ## Slash Commands
 In the interactive session (`super-code start`), use these commands:
 
+### Core
 - `/help`: Show available commands.
 - `/clear`: Clear the terminal screen.
 - `/exit`: Exit the session.
-- `/mcp`: Manage Model Context Protocol servers.
+- `/mode <plan|act|verify>`: Switch agent mode (Plan -> Act -> Verify).
+- `/rewind <steps>`: Rewind the session state to undo mistakes.
+- `/resume`: Resume a previous session.
 
-## Subagent Management
-Manage multiple agent personalities:
-
-- `/agents`: List all available agents.
-- `/agent create <name>`: Create a new agent interactively.
+### Agent & AI
+- `/model <name>`: Switch the underlying LLM (e.g., `/model gpt-4o`).
+- `/agent`: List or switch agents.
 - `/agent switch <name>`: Switch the active agent.
-- `/agent info`: View active agent details.
+- `/output-style <name>`: Apply a persona/style to the output.
+- `/graph`: Visualize the agent's logic graph (if autonomous).
+
+### Context & Data
+- `/mcp`: Manage Model Context Protocol servers.
+- `/context`: Manage context items (add/remove from session).
+- `/plugin`: Manage plugins (`install`, `list`, `remove`).
+
+## Permission System
 
 ## Permission System
 By default, the CLI asks for confirmation before executing file changes or commands.

@@ -49,6 +49,7 @@ export interface AgentConfig {
     tools: string[]; // List of tool names allowed
     contextWindow?: number;
     subAgents?: string[]; // Allowed sub-agents to call
+    implementation?: string; // ID of custom agent builder (plugin:agent)
 }
 
 export interface AgentContext {
@@ -168,5 +169,18 @@ export interface Plugin {
     hooks: Hook[];
     outputStyles: OutputStyle[];
     agents: string[]; // Paths to agent definitions
+    customBuilders?: Map<string, AgentGraphBuilder>;
+    rules?: { name: string, content: string }[];
+}
+
+export type AgentGraphBuilder = (
+    llm: any,
+    tools: any[],
+    systemPrompt: string
+) => any; // Returns a CompileGraph (Runnable)
+
+export interface PluginAgentDefinition {
+    name: string;
+    builder: AgentGraphBuilder;
 }
 

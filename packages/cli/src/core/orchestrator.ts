@@ -223,14 +223,38 @@ export class Orchestrator {
             if (globalRules) {
                 prompt += `\n\n### GLOBAL PROJECT RULES ###\n${globalRules}`;
             }
+
+            const pluginRules = this.pluginRegistry.getAllRules();
+            if (pluginRules) {
+                prompt += `\n\n### PLUGIN RULES ###\n${pluginRules}`;
+            }
             config.systemPrompt = prompt;
 
             if (config.mode === 'standard') {
                 this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
             } else {
-                // Default to Autonomous
+                // Autonomous or Custom
                 config.mode = 'autonomous';
-                this.agents.set(key, new AutonomousAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+
+                // Check if config specifies a custom implementation (plugin:agent)
+                // We'll use a new config field 'implementation' or reuse 'model' if it's not a standard LLM name?
+                // Best to use a dedicated field in AgentConfig. Let's assume config has 'implementation'
+                // But AgentConfig interface doesn't have it yet. Let's check 'modelConfig.implementationModel' or similar?
+                // Or just 'implementation' property on the raw object (it's 'any' in some contexts, but typed in others).
+                // Let's cast config to any to access potential custom fields.
+
+                let graphBuilder = undefined;
+                const impl = (config as any).implementation;
+                if (impl) {
+                    graphBuilder = this.pluginRegistry.customAgentBuilders.get(impl);
+                    if (graphBuilder) {
+                        this.log(`[Orchestrator] Using custom graph builder '${impl}' for agent '${key}'`);
+                    } else {
+                        console.warn(chalk.yellow(`[Orchestrator] Custom implementation '${impl}' not found. Using default graph.`));
+                    }
+                }
+
+                this.agents.set(key, new AutonomousAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools, graphBuilder));
             }
         }
 

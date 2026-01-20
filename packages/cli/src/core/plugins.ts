@@ -14,6 +14,8 @@ export class PluginRegistry {
     private hooks: Map<string, Hook[]> = new Map();
     private commands: Map<string, Command> = new Map();
     private outputStyles: Map<string, OutputStyle> = new Map();
+    public customAgentBuilders: Map<string, import('./types.js').AgentGraphBuilder> = new Map();
+    private rules: Map<string, string> = new Map(); // Plugin Rules
 
     private userStylesDir: string;
 
@@ -83,7 +85,8 @@ export class PluginRegistry {
                 commands: [],
                 hooks: [],
                 outputStyles: [],
-                agents: []
+                agents: [],
+                rules: []
             };
 
             // Load Commands
@@ -97,6 +100,9 @@ export class PluginRegistry {
 
             // Load Agents
             await this.loadAgents(plugin);
+
+            // Load Rules
+            await this.loadRules(plugin);
 
             this.plugins.set(manifest.name, plugin);
             if (process.env.DEBUG === 'true') {
@@ -221,14 +227,68 @@ export class PluginRegistry {
         if (await this.dirExists(agentsDir)) {
             const files = await fs.readdir(agentsDir);
             for (const file of files) {
+                const fullPath = path.join(agentsDir, file);
+
+                // 1. YAML Config (Static Definition)
                 if (file.endsWith('.yaml') || file.endsWith('.yml')) {
-                    plugin.agents.push(path.join(agentsDir, file));
+                    plugin.agents.push(fullPath);
+                }
+                // 2. TypeScript Builder (Dynamic Definition)
+                else if (file.endsWith('.ts') || file.endsWith('.js')) {
+                    try {
+                        // Dynamic Import
+                        const module = await import(fullPath);
+                        if (module.default && typeof module.default === 'function') {
+                            // Assume default export is the builder
+                            const name = path.basename(file, path.extname(file)); // e.g. 'my-agent'
+                            // Namespaced ID: pluginName:agentName
+                            const id = `${plugin.manifest.name}:${name}`;
+
+                            if (!plugin.customBuilders) plugin.customBuilders = new Map();
+                            plugin.customBuilders.set(id, module.default);
+
+                            this.customAgentBuilders.set(id, module.default);
+
+                            if (process.env.DEBUG === 'true') {
+                                console.log(chalk.green(`[PluginRegistry] Loaded custom agent builder: ${id}`));
+                            }
+                        }
+                    } catch (e: any) {
+                        console.warn(chalk.yellow(`[PluginRegistry] Failed to load agent builder from ${file}: ${e.message}`));
+                    }
+                }
+            }
+        }
+    }
+
+    private async loadRules(plugin: Plugin) {
+        const rulesDir = path.join(plugin.path, 'rules');
+        if (await this.dirExists(rulesDir)) {
+            const files = await fs.readdir(rulesDir);
+            for (const file of files) {
+                if (file.endsWith('.md')) {
+                    const content = await fs.readFile(path.join(rulesDir, file), 'utf-8');
+                    const name = path.basename(file, '.md');
+                    const id = `${plugin.manifest.name}:${name}`;
+
+                    if (!plugin.rules) plugin.rules = [];
+                    plugin.rules.push({ name: id, content });
+
+                    this.rules.set(id, content);
+
+                    if (process.env.DEBUG === 'true') {
+                        console.log(chalk.gray(`[PluginRegistry] Loaded rule: ${id}`));
+                    }
                 }
             }
         }
     }
 
     // --- Public API ---
+
+    getAllRules(): string {
+        return Array.from(this.rules.values()).join('\n\n');
+    }
 
     getCommand(name: string): Command | undefined {
         return this.commands.get(name);

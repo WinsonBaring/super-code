@@ -28,15 +28,14 @@ export class GraphCommand implements Command {
         }
 
         try {
-            // LangGraph uses getGraph().drawMermaid()
-            // Note: compilation result 'graph' usually has .getGraph() method to access underlying graph
-            const mermaid = await graph.getGraph().drawMermaid();
+            // LangGraph's drawMermaid() returns the diagram syntax
+            const mermaidSyntax = await graph.getGraph().drawMermaid();
 
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
             const agentId = agent.getConfig().name.toLowerCase().replace(/\s+/g, '_');
-            const filename = `${agentId}_${timestamp}.mmd`;
+            const mmdFilename = `${agentId}_${timestamp}.mmd`;
 
-            // Output Dir: .super-code/data/graphs/
+            // Output Dir
             const projectRoot = process.cwd();
             const outputDir = path.join(projectRoot, '.super-code', 'data', 'graphs');
 
@@ -44,18 +43,44 @@ export class GraphCommand implements Command {
                 fs.mkdirSync(outputDir, { recursive: true });
             }
 
-            const filePath = path.join(outputDir, filename);
-            fs.writeFileSync(filePath, mermaid);
+            const mmdPath = path.join(outputDir, mmdFilename);
+            fs.writeFileSync(mmdPath, mermaidSyntax);
 
-            console.log(chalk.green(`\n✅ Graph exported to: ${chalk.underline(filePath)}`));
+            console.log(chalk.green(`\n✅ Graph Source (Mermaid) exported to: ${chalk.underline(mmdPath)}`));
 
-            // Preview
-            console.log(chalk.gray("\n--- Preview ---"));
-            const lines = mermaid.split('\n');
-            // Show only first 10 lines to avoid spam
-            lines.slice(0, 10).forEach((l: string) => console.log(chalk.gray(l)));
-            if (lines.length > 10) console.log(chalk.gray("... (more)"));
-            console.log(chalk.gray("---------------"));
+            // Generate Mermaid Live Editor Link (Base64 encoding)
+            const jsonState = {
+                code: mermaidSyntax,
+                mermaid: { "theme": "default" },
+                autoSync: true,
+                updateDiagram: true
+            };
+            const jsonString = JSON.stringify(jsonState);
+            const buffer = Buffer.from(jsonString);
+            const base64 = buffer.toString('base64');
+            const url = `https://mermaid.live/edit#base64:${base64}`;
+
+            console.log(chalk.cyan(`\n🌐 View Online (Mermaid Live):`));
+            console.log(chalk.underline(url));
+
+            // Attempt PNG Generation if supported by the LangGraph version
+            try {
+                // Check if drawMermaidPng exists (it might be in newer versions or require setup)
+                // Note: drawMermaidPng often relies on an external API (mermaid.ink) by default in JS SDK logic
+                // or might not be present. We wrap in try/catch.
+                const pngBlob = await graph.getGraph().drawMermaidPng();
+                if (pngBlob) {
+                    const arrayBuffer = await pngBlob.arrayBuffer();
+                    const buffer = Buffer.from(arrayBuffer);
+                    const pngFilename = `${agentId}_${timestamp}.png`;
+                    const pngPath = path.join(outputDir, pngFilename);
+                    fs.writeFileSync(pngPath, buffer);
+                    console.log(chalk.green(`✅ Graph Image (PNG) exported to: ${chalk.underline(pngPath)}`));
+                }
+            } catch (imageError: any) {
+                // likely requires additional installation or isn't supported in this version
+                // console.log(chalk.dim(`(PNG generation skipped: ${imageError.message})`));
+            }
 
         } catch (error: any) {
             console.error(chalk.red("Failed to generate graph:"), error.message);

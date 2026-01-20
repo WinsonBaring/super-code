@@ -276,9 +276,13 @@ export class ShellRepl extends EventEmitter {
             // Restore Column we were at
             // Use readline's internal tracking if possible
             // Restore Column we were at
-            // Fixed: Explicitly calculate based on line length + prompt
+            // Fixed: Explicitly calculate based on cursor position + prompt
+            const width = (this.rl as any).output?.columns || process.stdout.columns || 80;
             const promptLen = 2; // "❯ "
-            const targetCol = promptLen + this.rl.line.length;
+            const cursorIdx = this.rl.cursor;
+            const absolutePos = promptLen + cursorIdx;
+            const targetCol = absolutePos % width;
+
             readline.cursorTo(process.stdout, targetCol);
 
             this.lastFooterHeight = 0;
@@ -312,10 +316,16 @@ export class ShellRepl extends EventEmitter {
         readline.moveCursor(process.stdout, 0, -totalUp);
 
         // Restore column
-        // Restore column
         if (this.rl) {
+            const width = (this.rl as any).output?.columns || process.stdout.columns || 80;
             const promptLen = 2; // "❯ "
-            const targetCol = promptLen + this.rl.line.length;
+            // Use ACTUAL cursor position, not line end
+            const cursorIdx = this.rl.cursor;
+            const absolutePos = promptLen + cursorIdx;
+
+            // Calculate visual column (0-indexed)
+            const targetCol = absolutePos % width;
+
             readline.cursorTo(process.stdout, targetCol);
         }
     }
