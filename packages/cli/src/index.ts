@@ -18,7 +18,8 @@ import {
     ContextCommand,
     McpCommand,
     ModelCommand,
-    RewindCommand
+    RewindCommand,
+    ModeCommand
 } from './core/commands/index.js';
 
 const require = createRequire(import.meta.url);
@@ -107,6 +108,7 @@ program
         commandRegistry.register(new McpCommand());
         commandRegistry.register(new ModelCommand(orchestrator));
         commandRegistry.register(new RewindCommand(orchestrator));
+        commandRegistry.register(new ModeCommand(orchestrator));
 
         // Permission Handler
         if (!options.dangerouslySkipPermissions) {

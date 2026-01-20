@@ -152,6 +152,11 @@ export class ConfigLoader {
             terminalServerPath = path.resolve(__dirname, '../mcp/terminal-server.ts');
         }
 
+        let webSearchServerPath = path.resolve(__dirname, '../mcp/web-search-server.js');
+        if (process.env.NODE_ENV === 'development' || !fs.existsSync(webSearchServerPath)) {
+            webSearchServerPath = path.resolve(__dirname, '../mcp/web-search-server.ts');
+        }
+
         return {
             agents: {
                 default: {
@@ -161,6 +166,7 @@ export class ConfigLoader {
                     tools: []
                 }
             },
+
             mcpServers: {
                 // Built-in Terminal Server
                 terminal: {
@@ -172,6 +178,16 @@ export class ConfigLoader {
                     env: {
                         ALLOWED_DIR: "${PROJECT_PATH}",
                         ...process.env // Pass through existing envs
+                    }
+                },
+                // Built-in Web Search Server
+                "web-search": {
+                    command: webSearchServerPath.endsWith('.ts') ? "npx" : "node",
+                    args: webSearchServerPath.endsWith('.ts')
+                        ? ["-y", "tsx", webSearchServerPath]
+                        : [webSearchServerPath],
+                    env: {
+                        ...process.env
                     }
                 }
             }

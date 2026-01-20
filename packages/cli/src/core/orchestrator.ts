@@ -1,4 +1,5 @@
 import { BaseAgent } from './agent.js';
+import { AutonomousAgent } from './autonomous-agent.js';
 import { LLMProvider, MockLLMProvider, GoogleGenAIProvider, OpenAIProvider } from './llm.js';
 import { StorageService } from './storage.js';
 import chalk from 'chalk';
@@ -201,7 +202,13 @@ export class Orchestrator {
             } else {
                 config.systemPrompt = "You are a helpful AI assistant." + SYSTEM_SUFFIX;
             }
-            this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+            if (config.mode === 'standard') {
+                this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+            } else {
+                // Default to Autonomous
+                config.mode = 'autonomous';
+                this.agents.set(key, new AutonomousAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+            }
         }
 
         // Load Agents from Plugins
@@ -232,7 +239,12 @@ export class Orchestrator {
                         ...agentDef,
                         model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
                     };
-                    this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+                    if (config.mode === 'standard') {
+                        this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+                    } else {
+                        config.mode = 'autonomous';
+                        this.agents.set(config.name, new AutonomousAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+                    }
                 }
             }
 
@@ -252,7 +264,12 @@ export class Orchestrator {
                             ...agentDef,
                             model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
                         };
-                        this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+                        if (config.mode === 'standard') {
+                            this.agents.set(config.name, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+                        } else {
+                            config.mode = 'autonomous';
+                            this.agents.set(config.name, new AutonomousAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+                        }
                     }
                 }
             } else {
@@ -497,6 +514,66 @@ export class Orchestrator {
             console.log(`[Orchestrator] Injected project ID ${this._currentProjectId} for agent ${agent.name}`);
         }
         await this.storage.saveAgent(agent);
+    }
+
+    public async setAgentMode(mode: 'standard' | 'autonomous'): Promise<void> {
+        if (!this.defaultAgent) throw new Error("No active agent");
+
+        const config = this.defaultAgent.getConfig();
+        if (config.mode === mode) return; // No change
+
+        config.mode = mode;
+
+        // Re-instantiate
+        const toolExecutor = (this.defaultAgent as any).toolExecutor; // Access protected/private? 
+        // BaseAgent has toolExecutor protected. I need to cast or pass it.
+        // Actually, Orchestrator creates the toolExecutor closure. I should store it or recreate it.
+        // But toolExecutor logic is in init().
+
+        // Better: Orchestrator should have a helper methods to create agent.
+        // Refactoring init() loop to use this helper is best, but for now I will recreate it.
+        // But I don't have access to the original toolExecutor closure here easily unless I refactor.
+
+        // Workaround: Use the same toolExecutor logic as init()?
+        // It relies on `this.permissionHandler` and `this.pluginRegistry` and `this.mcpManager`.
+        // These are available on `this`. 
+
+        const toolExecutorRepl = async (name: string, args: any) => {
+            // ... duplicate logic from init ...
+            // Logic: Check permissions, PreToolUse, mcpManager.callTool, PostToolUse.
+            if (this.permissionHandler) {
+                const allowed = await this.permissionHandler(name, args);
+                if (!allowed) throw new Error(`User denied execution of tool '${name}'`);
+            }
+            const canProceed = await this.pluginRegistry.executeHook('PreToolUse', { toolName: name, toolInput: args });
+            if (!canProceed) throw new Error(`Execution of tool '${name}' blocked by hook.`);
+
+            try {
+                const result = await this.mcpManager.callTool(name, args);
+                await this.pluginRegistry.executeHook('PostToolUse', { toolName: name, toolInput: args, toolResult: result });
+                return result;
+            } catch (error) { throw error; }
+        };
+
+        const lcTools = await this.lcBridge.getTools();
+
+        let newAgent;
+        if (mode === 'autonomous') {
+            newAgent = new AutonomousAgent(config, this.llmProvider, toolExecutorRepl, this.lcChatModel || undefined, lcTools);
+        } else {
+            newAgent = new BaseAgent(config, this.llmProvider, toolExecutorRepl, this.lcChatModel || undefined, lcTools);
+        }
+
+        // Preserve history
+        newAgent.setHistory(this.defaultAgent.getHistory());
+
+        this.defaultAgent = newAgent;
+        this.agents.set(config.name, newAgent);
+
+        // Persist change? 
+        // We generally don't persist runtime config changes unless user asks.
+        // But for "mode", it might be annoying to reset.
+        // Let's NOT persist to disk for now, just runtime.
     }
 
     public async deleteAgent(id: string, scope: 'global' | 'project', projectId?: string): Promise<void> {

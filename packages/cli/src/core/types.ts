@@ -44,6 +44,7 @@ export interface AgentConfig {
     name: string;
     description?: string;
     model: string;
+    mode?: 'standard' | 'autonomous';
     systemPrompt: string;
     tools: string[]; // List of tool names allowed
     contextWindow?: number;
