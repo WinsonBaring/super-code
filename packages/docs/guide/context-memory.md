@@ -2,19 +2,25 @@
 
 Super Code includes a sophisticated memory management system designed to handle large conversations and long-running autonomous tasks without hitting LLM context limits.
 
-## Context Visualization
+## Interactive Context Explorer
 
-To see exactly how much memory your current session is using, interpret the usage with the context command:
+Type `/context` to open the interactive dashboard:
 
-```bash
-/context
-```
+- **📊 View Usage Stats**: Real-time visual bars of token usage.
+- **📜 Inspect Full History**: Scroll through every message in the current session, color-coded by role.
+- **💾 Export to File**: Instantly save the entire session log to `.super-code/data/context/`.
+- **🔄 Refresh**: Update stats without exiting.
 
-This will display:
-- **Usage Bar**: Visual representation of token usage relative to the model's limit (e.g., 128k tokens for GPT-4o).
-- **Breakdown**: Splits usage into:
-    - **System & Rules**: Global instructions, rules from `.super-code/rules`, and tool definitions.
-    - **Conversation**: The actual chat history between you and the agent.
+## Logic Visualization (LangGraph)
+
+Super Code agents are powered by **LangGraph**, a state machine that defines their decision-making process. You can visualize this flow at any time.
+
+- **Command**: `/graph`
+- **Output**: Generates a Mermaid diagram (`.mmd`) in `.super-code/data/graphs/`.
+- **Usage**:
+    1. Run `/graph`.
+    2. Open the generated file in VSCode (with Mermaid extension) or [Mermaid Live Editor](https://mermaid.live).
+    3. View the internal nodes (Start -> Plan -> Act -> Verify -> End) and how the agent transitions between them.
 
 ## Auto-Compaction
 

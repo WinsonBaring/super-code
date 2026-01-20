@@ -30,6 +30,10 @@ export class AutonomousAgent extends BaseAgent {
         this.initGraph();
     }
 
+    public getGraph() {
+        return this.graph;
+    }
+
     private initGraph() {
         if (!this.lcChatModel || !this.lcTools) return;
 

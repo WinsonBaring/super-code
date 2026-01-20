@@ -1,47 +1,57 @@
 import { Command } from './types.js';
 import { Orchestrator } from '../orchestrator.js';
 import chalk from 'chalk';
+import inquirer from 'inquirer';
+import * as fs from 'fs';
+import * as path from 'path';
 
 export class ContextCommand implements Command {
     name = 'context';
-    description = 'Display the current agent configuration and context';
+    description = 'Interactive Context Explorer';
 
-    async execute(orchestrator: Orchestrator, args: string[]): Promise<void> {
+    async execute(orchestrator: Orchestrator, args: string[]): Promise<void> { // Removed unused args
         const agent = orchestrator.getActiveAgent();
         if (!agent) {
             console.log(chalk.yellow("No active agent."));
             return;
         }
 
-        const config = agent.getConfig();
+        while (true) {
+            console.clear();
+            this.showStats(agent); // Always show stats at the top
 
-        console.log(chalk.bold(`\nAgent Context & Configuration`));
-        console.log(chalk.gray('──────────────────────────────────────────'));
-        console.log(`${chalk.bold('Name:')}          ${chalk.cyan(config.name)}`);
-        console.log(`${chalk.bold('ID:')}            ${config.id || 'N/A'}`);
-        console.log(`${chalk.bold('Description:')}   ${config.description || 'N/A'}`);
-        console.log(`${chalk.bold('Model:')}         ${config.model || 'Default'}`);
-        console.log(chalk.gray('──────────────────────────────────────────'));
-        console.log(chalk.bold('Tools:'));
+            const { action } = await inquirer.prompt([{
+                type: 'list',
+                name: 'action',
+                message: 'Context Explorer Options:',
+                choices: [
+                    { name: '🔄 Refresh Stats', value: 'refresh' },
+                    { name: '📜 Inspect Full History', value: 'history' },
+                    { name: '💾 Export Context to File', value: 'export' },
+                    { name: '↩  Exit', value: 'exit' }
+                ]
+            }]);
 
-        // We want to show what tools are *actually* available to this agent.
-        // Since we changed the default to "all if empty", we should reflect that.
-        // However, config.tools might be empty, so we should check logic.
+            if (action === 'exit') break;
+            if (action === 'refresh') continue;
 
-        if (config.tools && config.tools.length > 0) {
-            config.tools.forEach((t: string) => console.log(`  - ${chalk.green(t)}`));
-        } else {
-            console.log(chalk.gray('  (All tools allowed - Default)'));
+            if (action === 'history') {
+                this.inspectHistory(agent);
+                await this.pause();
+            }
+
+            if (action === 'export') {
+                await this.exportContext(agent);
+                await this.pause();
+            }
         }
+    }
 
-        console.log(chalk.gray('──────────────────────────────────────────'));
-        console.log(chalk.bold('System Prompt:'));
-        console.log(chalk.gray(config.systemPrompt));
-        console.log(chalk.gray('──────────────────────────────────────────'));
+    private showStats(agent: any) {
+        const config = agent.getConfig();
+        console.log(chalk.bold(`\nAgent: ${chalk.cyan(config.name)}`));
 
-        // --- Context Visualization ---
         const stats = agent.getContextStats();
-
         const barWidth = 40;
         const usedPercent = Math.min(stats.totalPercent, 100);
         const usedChars = Math.round((usedPercent / 100) * barWidth);
@@ -49,14 +59,74 @@ export class ContextCommand implements Command {
 
         const bar = chalk.blue('█'.repeat(usedChars)) + chalk.gray('░'.repeat(emptyChars));
 
-        console.log(chalk.bold(`\nContext Usage`));
+        console.log(chalk.bold(`Context Usage`));
         console.log(`${bar} ${usedPercent}%`);
         console.log(chalk.gray(`${stats.totalTokens.toLocaleString()} / ${stats.maxTokens.toLocaleString()} tokens`));
 
-        console.log(chalk.bold(`\nBreakdown:`));
+        console.log(chalk.bold(`Breakdown:`));
         console.log(`  • Rules & System:   ${chalk.cyan(stats.systemPercent + '%')} (${stats.systemTokens.toLocaleString()} tokens)`);
         console.log(`  • Conversation:     ${chalk.green(stats.historyPercent + '%')} (${stats.historyTokens.toLocaleString()} tokens)`);
-
         console.log(chalk.gray('──────────────────────────────────────────\n'));
+    }
+
+    private inspectHistory(agent: any) {
+        console.log(chalk.bold("\n--- Full Conversation History ---\n"));
+        const messages = agent.getHistory();
+
+        messages.forEach((msg: any, index: number) => {
+            const roleColor = msg.role === 'user' ? chalk.green : (msg.role === 'assistant' ? chalk.blue : chalk.gray);
+            const roleLabel = msg.role.toUpperCase();
+
+            console.log(roleColor(`[${index}] ${roleLabel} (${new Date(msg.timestamp || Date.now()).toLocaleTimeString()})`));
+
+            let content = msg.content;
+            if (typeof content !== 'string') {
+                content = JSON.stringify(content, null, 2);
+            }
+
+            // Indent content for readability
+            console.log(content.split('\n').map((l: string) => `  ${l}`).join('\n'));
+            console.log(chalk.gray('---'));
+        });
+    }
+
+    private async exportContext(agent: any) {
+        const history = agent.getHistory();
+        const stats = agent.getContextStats();
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const filename = `context_dump_${timestamp}.md`;
+
+        // Ensure export dir exists
+        const projectRoot = process.cwd(); // Assuming CWD is project root
+        const exportDir = path.join(projectRoot, '.super-code', 'data', 'context');
+
+        if (!fs.existsSync(exportDir)) {
+            fs.mkdirSync(exportDir, { recursive: true });
+        }
+
+        const filePath = path.join(exportDir, filename);
+
+        let fileContent = `# Context Dump: ${new Date().toISOString()}\n\n`;
+        fileContent += `## Stats\n`;
+        fileContent += `- Total Tokens: ${stats.totalTokens}\n`;
+        fileContent += `- Utilization: ${stats.totalPercent}%\n\n`;
+
+        fileContent += `## Conversation\n`;
+        history.forEach((msg: any) => {
+            fileContent += `### ${msg.role.toUpperCase()}\n`;
+            fileContent += typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content, null, 2);
+            fileContent += `\n\n---\n\n`;
+        });
+
+        fs.writeFileSync(filePath, fileContent);
+        console.log(chalk.green(`\n✅ Context exported to: ${chalk.underline(filePath)}`));
+    }
+
+    private async pause() {
+        await inquirer.prompt([{
+            type: 'input',
+            name: 'continue',
+            message: 'Press Enter to continue...'
+        }]);
     }
 }

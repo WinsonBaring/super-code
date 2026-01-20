@@ -19,7 +19,8 @@ import {
     McpCommand,
     ModelCommand,
     RewindCommand,
-    ModeCommand
+    ModeCommand,
+    GraphCommand
 } from './core/commands/index.js';
 
 const require = createRequire(import.meta.url);
@@ -109,6 +110,7 @@ program
         commandRegistry.register(new ModelCommand(orchestrator));
         commandRegistry.register(new RewindCommand(orchestrator));
         commandRegistry.register(new ModeCommand(orchestrator));
+        commandRegistry.register(new GraphCommand());
 
         // Permission Handler
         if (!options.dangerouslySkipPermissions) {
