@@ -272,40 +272,53 @@ export class AutonomousAgent extends BaseAgent {
         const config: RunnableConfig = { runName: "AutonomousAgent" };
 
         try {
-            const stream = await this.graph.stream(inputs, config);
+            // Use streamEvents (v2) for granular token streaming
+            const stream = await this.graph.streamEvents(inputs, {
+                ...config,
+                version: 'v2'
+            });
 
             let finalResponse = "";
 
             for await (const event of stream) {
-                for (const [node, values] of Object.entries(event)) {
+                const nodeName = event.metadata?.langgraph_node;
 
-                    if (node === 'planning') {
-                        yield `\n\x1b[35m[Planning]\x1b[39m ${(values as any).plan}\n`;
+                // 1. Planning Output (captured at end of planning node execution)
+                if (event.event === 'on_chain_end' && nodeName === 'planning') {
+                    const output = event.data.output;
+                    if (output && output.plan) {
+                        yield `\n\x1b[35m[Planning]\x1b[39m ${output.plan}\n`;
                     }
+                }
 
-                    if (node === 'verification') {
-                        const critique = (values as any).critique;
+                // 2. Verification Output
+                if (event.event === 'on_chain_end' && nodeName === 'verification') {
+                    const output = event.data.output;
+                    if (output) {
+                        const critique = output.critique;
                         if (critique) {
                             yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning...\n`;
                         } else {
                             yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
                         }
                     }
+                }
 
-                    if (node === 'agent') {
-                        const lastMsg = (values as any).messages[(values as any).messages.length - 1];
-                        if (lastMsg instanceof AIMessage) {
-                            if (lastMsg.content && typeof lastMsg.content === 'string') {
-                                yield lastMsg.content;
-                                finalResponse += lastMsg.content;
-                            }
-                            if (lastMsg.tool_calls?.length) {
-                                for (const tc of lastMsg.tool_calls) {
-                                    yield `\n\x1b[90m> Using tool: ${tc.name}\x1b[39m\n`;
-                                }
-                            }
-                        }
+                // 3. Agent Token Streaming (on_chat_model_stream)
+                if (event.event === 'on_chat_model_stream' && nodeName === 'agent') {
+                    const chunk = event.data.chunk;
+                    // chunk is AIMessageChunk
+                    if (chunk && chunk.content) {
+                        const text = chunk.content.toString();
+                        yield text;
+                        finalResponse += text;
                     }
+                }
+
+                // 4. Tool Usage Notification (on_tool_start)
+                if (event.event === 'on_tool_start' && nodeName === 'tools') {
+                    // event.name is tool name
+                    yield `\n\x1b[90m> Using tool: ${event.name}\x1b[39m\n`;
                 }
             }
 
