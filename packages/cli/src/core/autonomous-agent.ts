@@ -75,7 +75,7 @@ export class AutonomousAgent extends BaseAgent {
                 default: () => "",
             },
             critique: {
-                reducer: (x: string, y: string) => y || x,
+                reducer: (x: string, y: string) => (y !== undefined && y !== null) ? y : x, // Allow empty string to clear critique
                 default: () => "",
             },
             retryCount: {
