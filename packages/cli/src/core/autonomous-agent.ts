@@ -121,7 +121,7 @@ export class AutonomousAgent extends BaseAgent {
             if (!this.lcChatModel) throw new Error("No model");
             if (!this.lcTools) throw new Error("No tools");
             const model = this.lcChatModel.bindTools(this.lcTools);
-            const systemPrompt = `You are an Autonomous Agent. Execute the following plan:\n\n${plan}\n\nRULES:\n1. Use tools to execute steps.\n2. If a tool fails, retry with fixes.\n3. When you believe you are done with the ENTIRE plan, output "FINAL ANSWER".`; // Simplified for brevity
+            const systemPrompt = `You are an Autonomous Agent. Your goal is to satisfy the user's request based on the following plan:\n\n${plan}\n\nRULES:\n1. Use tools to execute steps.\n2. If a tool fails, retry with fixes.\n3. Respond naturally to the user. DO NOT regurgitate the plan steps.`;
             const messagesToContext = [
                 new SystemMessage(systemPrompt),
                 ...messages.filter(m => !(m instanceof SystemMessage))
@@ -277,7 +277,7 @@ export class AutonomousAgent extends BaseAgent {
                 const output = chunk[nodeName];
 
                 if (nodeName === 'planning') {
-                    if (output && output.plan) {
+                    if (output && output.plan && process.env.DEBUG === 'true') {
                         yield `\n\x1b[35m[Planning]\x1b[39m ${output.plan}\n`;
                     }
                 }
@@ -288,9 +288,13 @@ export class AutonomousAgent extends BaseAgent {
                         if (critique) {
                             // Safely access retryCount if it exists, or fallback to unknown
                             const count = output.retryCount !== undefined ? output.retryCount : '?';
-                            yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning... (Cnt: ${count})\n`;
+                            if (process.env.DEBUG === 'true') {
+                                yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning... (Cnt: ${count})\n`;
+                            }
                         } else {
-                            yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
+                            if (process.env.DEBUG === 'true') {
+                                yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
+                            }
                         }
                     }
                 }
