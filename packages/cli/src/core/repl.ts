@@ -415,24 +415,10 @@ export class ShellRepl extends EventEmitter {
             return;
         }
 
-        // Only search history if NOT a slash command
-        if (input.startsWith('/')) return;
-
-        const matches = this.historyManager.search(input);
-        if (matches.length > 0) {
-            const suggestion = matches[0];
-            if (suggestion !== input && suggestion.startsWith(input)) {
-                this.currentSuggestion = suggestion;
-                const ghostPart = suggestion.substring(input.length);
-                const grayGhost = chalk.gray(ghostPart);
-                process.stdout.write(grayGhost);
-                process.stdout.write(`\x1B[${ghostPart.length}D`);
-            } else {
-                this.currentSuggestion = null;
-            }
-        } else {
-            this.currentSuggestion = null;
-        }
+        // User requested disabling history autocomplete ghost text.
+        // Only Slash Menu is active now.
+        this.currentSuggestion = null;
+        return;
     }
 
     public close() {

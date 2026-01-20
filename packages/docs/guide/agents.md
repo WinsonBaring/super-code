@@ -31,11 +31,18 @@ Super Code features an **AI-powered creation flow**. You simply describe what yo
 1.  Run `/agent` and select **Create New Agent**.
 2.  **Describe the agent**: Enter a natural language description.
     *   *Example*: "A strict code reviewer who focuses on TypeScript best practices and security vulnerabilities."
-3.  **Review Generation**: The system will generate:
-    *   A name (e.g., `typescript-security-reviewer`).
-    *   A comprehensive system prompt.
-    *   A recommended list of tools (e.g., `read_file`, `grep_search` but maybe NOT `run_command`).
-4.  **Save**: Confirm to save the agent. It will be stored in your project configuration or global settings.
+3.  **Select Model**: Choose the underlying LLM (e.g., `GPT-4o`, `Claude 3.5 Sonnet`).
+4.  **Select Scope**: Choose whether to save the agent globally (user-wide) or for this specific project.
+5.  **Review Generation**: The system will generate a name, prompt, and toolset.
+6.  **Confirm**: You can then:
+    *   **Save and Continue**: Accept the agent.
+    *   **Rename**: Change the generated name.
+    *   **Cancel**: Discard the agent.
+7.  **Feedback**: The CLI will confirm the save and show the exact file location:
+    ```
+    Agent 'my-agent' saved!
+    Location: /Users/me/.super-code/agents.json
+    ```
 
 ### Switching Agents
 

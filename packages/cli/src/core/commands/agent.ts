@@ -356,7 +356,7 @@ export class AgentCommand implements Command {
 
                         const savePath = await orchestrator.saveAgent(config);
                         console.log(chalk.green(`Agent '${config.name}' saved!`));
-                        // console.log(chalk.gray(`Location: ${savePath}`));
+                        console.log(chalk.dim(`Location: ${savePath}`));
 
                         // Optional: Switch immediately
                         const { switchNow } = await inquirer.prompt([{

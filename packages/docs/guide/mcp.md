@@ -4,7 +4,28 @@ Super Code CLI includes first-class support for the Model Context Protocol (MCP)
 
 ## Configuration
 
-MCP servers are configured in your `config.yaml` or `~/.super-code/config.yaml`.
+MCP servers are configured in your `config.yaml` or a dedicated `mcp.json` file.
+
+### Using `mcp.json` (Recommended)
+You can define your servers in a clean `mcp.json` file in your project root or `~/.super-code/mcp.json`.
+
+```json
+{
+  "mcpServers": {
+    "next-devtools": {
+      "command": "npx",
+      "args": ["-y", "next-devtools-mcp@latest"]
+    },
+    "context7": {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp", "--api-key", "${CONTEXT7_KEY}"]
+    }
+  }
+}
+```
+
+### Using `config.yaml`
+Existing `config.yaml` configurations are still supported and merged with `mcp.json`.
 
 ```yaml
 mcpServers:
@@ -15,13 +36,6 @@ mcpServers:
       - @modelcontextprotocol/server-github
     env:
       GITHUB_TOKEN: ${GITHUB_TOKEN} # Load from env var
-
-  filesystem:
-    command: npx
-    args:
-      - -y
-      - @modelcontextprotocol/server-filesystem
-      - ${PROJECT_PATH} # Defaults to current working directory
 ```
 
 ### Environment Variables

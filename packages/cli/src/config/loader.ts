@@ -31,27 +31,40 @@ export class ConfigLoader {
     }
 
     public load(projectId?: string): AppConfig {
-        const globalConfig = this.loadConfigFile(this.globalConfigPath) || this.getDefaultConfig();
+        // 0. Base Default Config
+        let config = this.getDefaultConfig();
 
-        // 1. Try Loading from CWD .super-code/config.yaml (Context Aware)
-        // This is prioritized as the "Project Config" if no explicit ID is given, or merges on top?
-        // User request: "if I open the Super Code in this folder... configuration... should be in that same working directory"
-        // So CWD config overrides global.
+        // 1. Global Config (~/.super-code/config.yaml)
+        const globalConfig = this.loadConfigFile(this.globalConfigPath);
+        if (globalConfig) {
+            config = this.mergeConfigs(config, globalConfig);
+        }
 
+        // 2. Global MCP JSON (~/.super-code/mcp.json)
+        const globalMcp = this.loadMcpJson(path.join(os.homedir(), '.super-code'));
+        if (globalMcp) {
+            config.mcpServers = { ...config.mcpServers, ...globalMcp };
+        }
+
+        // 3. Context Config (CWD .super-code/config.yaml)
         const cwdConfigPath = path.join(process.cwd(), '.super-code', 'config.yaml');
         const cwdConfig = this.loadConfigFile(cwdConfigPath);
-
-        let config = globalConfig;
-
         if (cwdConfig) {
+            // Logic: Context config overrides/extends Global
             if (process.env.DEBUG === 'true') {
                 console.log(`[ConfigLoader] Loaded context configuration from ${cwdConfigPath}`);
             }
             config = this.mergeConfigs(config, cwdConfig);
         }
 
-        // 2. Load Specific Project ID Config (if provided and different from CWD?)
-        // Legacy support or explicit project switch
+        // 4. Context MCP JSON (CWD mcp.json)
+        const cwdMcp = this.loadMcpJson(process.cwd());
+        if (cwdMcp) {
+            config.mcpServers = { ...config.mcpServers, ...cwdMcp };
+        }
+
+        // 5. Explicit Project Config (if provided)
+        // If projectId is provided, we specifically load that project's config and merge ON TOP.
         if (projectId) {
             const projectConfigPath = path.join(os.homedir(), '.super-code', 'projects', projectId, 'config.yaml');
             const projectConfig = this.loadConfigFile(projectConfigPath);
@@ -60,6 +73,8 @@ export class ConfigLoader {
                 config = this.mergeConfigs(config, projectConfig);
             }
         }
+
+
 
         // 3. Inject Configured Env Vars into process.env
         if (config.env) {
@@ -139,6 +154,26 @@ export class ConfigLoader {
             mcpServers: { ...base.mcpServers, ...override.mcpServers },
             env: { ...base.env, ...override.env }
         };
+    }
+
+    private loadMcpJson(dirPath: string): Record<string, MCPServerConfig> | undefined {
+        const jsonPath = path.join(dirPath, 'mcp.json');
+        if (fs.existsSync(jsonPath)) {
+            try {
+                const content = fs.readFileSync(jsonPath, 'utf8');
+                const parsed = JSON.parse(content);
+                if (parsed && typeof parsed === 'object' && parsed.mcpServers) {
+                    if (process.env.DEBUG === 'true') {
+                        console.log(`[ConfigLoader] Loaded MCP config from ${jsonPath}`);
+                    }
+                    // Apply substitution to the loaded JSON
+                    return this.substituteEnvVars(parsed.mcpServers);
+                }
+            } catch (e) {
+                console.error(`[ConfigLoader] Failed to parse ${jsonPath}`, e);
+            }
+        }
+        return undefined;
     }
 
     private getDefaultConfig(): AppConfig {
