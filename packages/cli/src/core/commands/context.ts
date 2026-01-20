@@ -41,32 +41,35 @@ export class ContextCommand implements Command {
     }
 
     private async showMenu(agent: any): Promise<string> {
-        const options = [
+        return this.showInteractiveMenu([
             { name: '🔄 Refresh Stats', value: 'refresh' },
             { name: '📜 Inspect Full History', value: 'history' },
-            { name: '💾 Export/Extract Data (JSON)', value: 'export' },
+            { name: '💾 Export/Extract Data', value: 'export' },
             { name: '↩  Back to Chat', value: 'exit' }
-        ];
+        ], () => {
+            this.showStats(agent);
+        });
+    }
 
+    private async showInteractiveMenu(options: { name: string, value: string }[], headerFn?: () => void): Promise<string> {
         let selectedIndex = 0;
 
-        // Enable raw mode
         if (process.stdin.isTTY) process.stdin.setRawMode(true);
         process.stdin.resume();
         process.stdin.setEncoding('utf8');
 
         return new Promise<string>((resolve) => {
             const render = () => {
-                // Clear console securely
-                process.stdout.write('\x1B[2J\x1B[0f');
+                process.stdout.write('\x1B[2J\x1B[0f'); // Clear screen
 
-                // Show Header
-                this.showStats(agent);
-                console.log(chalk.gray('─'.repeat(50)));
-                console.log(chalk.bold(' Context Explorer Options (Use Arrow Keys + Enter)'));
+                if (headerFn) {
+                    headerFn();
+                    console.log(chalk.gray('─'.repeat(50)));
+                }
+
+                console.log(chalk.bold(' Use Arrow Keys to Select, Enter to Confirm'));
                 console.log(chalk.gray('─'.repeat(50)));
 
-                // Render Options
                 options.forEach((opt, idx) => {
                     if (idx === selectedIndex) {
                         console.log(chalk.blue(`❯ ${opt.name}`));
@@ -84,34 +87,10 @@ export class ContextCommand implements Command {
 
             const handler = (key: Buffer) => {
                 const keyStr = key.toString();
-
-                // Ctrl+C
-                if (keyStr === '\u0003') {
-                    cleanup();
-                    resolve('exit');
-                    return;
-                }
-
-                // Up Arrow
-                if (keyStr === '\u001b[A') {
-                    selectedIndex = (selectedIndex - 1 + options.length) % options.length;
-                    render();
-                    return;
-                }
-
-                // Down Arrow
-                if (keyStr === '\u001b[B') {
-                    selectedIndex = (selectedIndex + 1) % options.length;
-                    render();
-                    return;
-                }
-
-                // Enter / Return
-                if (keyStr === '\r' || keyStr === '\n') {
-                    cleanup();
-                    resolve(options[selectedIndex].value);
-                    return;
-                }
+                if (keyStr === '\u0003') { cleanup(); resolve('exit'); return; } // Ctrl+C
+                if (keyStr === '\u001b[A') { selectedIndex = (selectedIndex - 1 + options.length) % options.length; render(); return; } // Up
+                if (keyStr === '\u001b[B') { selectedIndex = (selectedIndex + 1) % options.length; render(); return; } // Down
+                if (keyStr === '\r' || keyStr === '\n') { cleanup(); resolve(options[selectedIndex].value); return; } // Enter
             };
 
             process.stdin.on('data', handler);
@@ -159,39 +138,62 @@ export class ContextCommand implements Command {
     }
 
     private async exportContext(agent: any) {
-        console.log("Do you want to include internal thinking logs (Plans, Critiques)? (Y/n)");
-        const choice = await this.readInput();
-        const includeThinking = choice.toLowerCase() !== 'n';
+        // Sub-menu for export options
+        const exportType = await this.showInteractiveMenu([
+            { name: '📄 Export JSON (Full - with Thinking)', value: 'json_full' },
+            { name: '📄 Export JSON (Clean - filtered)', value: 'json_clean' },
+            { name: '📝 Export Text (Full - with Thinking)', value: 'text_full' },
+            { name: '📝 Export Text (Clean - filtered)', value: 'text_clean' },
+            { name: '❌ Cancel', value: 'cancel' }
+        ], () => {
+            console.log(chalk.bold("\n--- Export Options ---"));
+        });
+
+        if (exportType === 'cancel') return;
+
+        const includeThinking = exportType.includes('full');
+        const isJson = exportType.includes('json');
 
         let history = agent.getHistory();
         if (!includeThinking) {
             history = history.filter((m: any) => !m.metadata?.hidden);
         }
 
-        const stats = agent.getContextStats();
-        const config = agent.getConfig();
-        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-
-        // Export as JSON for structured data
-        const exportData = {
-            timestamp: new Date().toISOString(),
-            agent: config.name,
-            systemPrompt: agent.getSystemPrompt ? agent.getSystemPrompt() : "N/A",
-            stats: stats,
-            history: history
-        };
-
-        const filename = `context_dump_${timestamp}${includeThinking ? '_full' : '_clean'}.json`;
         const projectRoot = process.cwd();
         const exportDir = path.join(projectRoot, '.super-code', 'data', 'context');
+        if (!fs.existsSync(exportDir)) fs.mkdirSync(exportDir, { recursive: true });
 
-        if (!fs.existsSync(exportDir)) {
-            fs.mkdirSync(exportDir, { recursive: true });
-        }
-
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const filename = `context_${timestamp}${includeThinking ? '_full' : '_clean'}.${isJson ? 'json' : 'txt'}`;
         const filePath = path.join(exportDir, filename);
 
-        fs.writeFileSync(filePath, JSON.stringify(exportData, null, 2));
+        if (isJson) {
+            const stats = agent.getContextStats();
+            const config = agent.getConfig();
+            const exportData = {
+                timestamp: new Date().toISOString(),
+                agent: config.name,
+                systemPrompt: agent.getSystemPrompt ? agent.getSystemPrompt() : "N/A",
+                stats: stats,
+                history: history
+            };
+            fs.writeFileSync(filePath, JSON.stringify(exportData, null, 2));
+        } else {
+            // Text Export
+            let content = `Session Export - ${new Date().toISOString()}\n`;
+            content += `Agent: ${agent.getConfig().name}\n`;
+            content += `--------------------------------------------------\n\n`;
+
+            history.forEach((msg: any) => {
+                const role = msg.role.toUpperCase();
+                const text = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content, null, 2);
+                content += `[${role}] (${new Date(msg.timestamp || Date.now()).toLocaleTimeString()}):\n${text}\n\n`;
+                content += `--------------------------------------------------\n\n`;
+            });
+
+            fs.writeFileSync(filePath, content);
+        }
+
         console.log(chalk.green(`\n✅ Data exported to: ${chalk.underline(filePath)}`));
     }
 
