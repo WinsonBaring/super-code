@@ -225,28 +225,37 @@ export class StorageService {
 
     // --- Agents (Global & Project Scoped) ---
 
+
+
+    // ... (existing helper methods)
+
+    // --- Agents (Global & Project Scoped) ---
+
     async listAgents(projectId?: string): Promise<import('./types.js').AgentDefinition[]> {
         await this.ensureInitialized();
         const agents: import('./types.js').AgentDefinition[] = [];
 
-        // 1. Load Global Agents
+        // 1. Load Global Agents (~/.super-code/agents.json)
         const globalFile = path.join(this.baseDir, 'agents.json');
         try {
             const data = await fs.readFile(globalFile, 'utf-8');
-            agents.push(...JSON.parse(data));
+            const loaded = JSON.parse(data);
+            if (Array.isArray(loaded)) agents.push(...loaded);
         } catch (error: any) {
             if (error.code !== 'ENOENT') console.error("Failed to load global agents", error);
         }
 
-        // 2. Load Project Agents if projectId provided
-        if (projectId) {
-            await this.initializeProject(projectId);
-            const projectFile = path.join(this.getProjectDir(projectId), 'agents.json');
+        // 2. Load Project Agents if PROJECT_PATH set
+        // Note: We ignore the passed 'projectId' arg for location lookup now, favoring process.env.PROJECT_PATH 
+        // effectively treating the "current project" as the only project scope we care about in this context.
+        if (process.env.PROJECT_PATH) {
+            const projectFile = path.join(process.env.PROJECT_PATH, '.super-code', 'agents.json');
             try {
                 const data = await fs.readFile(projectFile, 'utf-8');
-                agents.push(...JSON.parse(data));
+                const loaded = JSON.parse(data);
+                if (Array.isArray(loaded)) agents.push(...loaded);
             } catch (error: any) {
-                if (error.code !== 'ENOENT') console.error(`Failed to load agents for project ${projectId}`, error);
+                if (error.code !== 'ENOENT') console.error(`Failed to load project agents from ${projectFile}`, error);
             }
         }
 
@@ -255,13 +264,15 @@ export class StorageService {
 
     async saveAgent(agent: import('./types.js').AgentDefinition): Promise<string> {
         let targetFile = '';
+
         if (agent.scope === 'global') {
             await this.ensureInitialized();
             targetFile = path.join(this.baseDir, 'agents.json');
             let agents: import('./types.js').AgentDefinition[] = [];
             try {
                 const data = await fs.readFile(targetFile, 'utf-8');
-                agents = JSON.parse(data);
+                const loaded = JSON.parse(data);
+                if (Array.isArray(loaded)) agents = loaded;
             } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
 
             const idx = agents.findIndex(a => a.id === agent.id);
@@ -270,14 +281,21 @@ export class StorageService {
 
             await fs.writeFile(targetFile, JSON.stringify(agents, null, 2));
         } else {
-            if (!agent.projectId) throw new Error("Project ID required for project-scoped agent");
-            await this.initializeProject(agent.projectId);
-            targetFile = path.join(this.getProjectDir(agent.projectId), 'agents.json');
+            // Project Scope
+            if (!process.env.PROJECT_PATH) throw new Error("PROJECT_PATH env var not set. Cannot save project-scoped agent.");
+
+            const projectDir = path.join(process.env.PROJECT_PATH, '.super-code');
+            if (!await this.exists(projectDir)) {
+                await fs.mkdir(projectDir, { recursive: true });
+            }
+
+            targetFile = path.join(projectDir, 'agents.json');
 
             let agents: import('./types.js').AgentDefinition[] = [];
             try {
                 const data = await fs.readFile(targetFile, 'utf-8');
-                agents = JSON.parse(data);
+                const loaded = JSON.parse(data);
+                if (Array.isArray(loaded)) agents = loaded;
             } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
 
             const idx = agents.findIndex(a => a.id === agent.id);
@@ -295,20 +313,28 @@ export class StorageService {
             const globalFile = path.join(this.baseDir, 'agents.json');
             try {
                 const data = await fs.readFile(globalFile, 'utf-8');
-                const agents: import('./types.js').AgentDefinition[] = JSON.parse(data);
+                const agents: import('./types.js').AgentDefinition[] = JSON.parse(data) || [];
                 const newAgents = agents.filter(a => a.id !== id);
                 await fs.writeFile(globalFile, JSON.stringify(newAgents, null, 2));
             } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
         } else {
-            if (!projectId) throw new Error("Project ID required to delete project-scoped agent");
-            await this.initializeProject(projectId);
-            const projectFile = path.join(this.getProjectDir(projectId), 'agents.json');
+            if (!process.env.PROJECT_PATH) throw new Error("PROJECT_PATH env var not set. Cannot delete project-scoped agent.");
+            const projectFile = path.join(process.env.PROJECT_PATH, '.super-code', 'agents.json');
             try {
                 const data = await fs.readFile(projectFile, 'utf-8');
-                const agents: import('./types.js').AgentDefinition[] = JSON.parse(data);
+                const agents: import('./types.js').AgentDefinition[] = JSON.parse(data) || [];
                 const newAgents = agents.filter(a => a.id !== id);
                 await fs.writeFile(projectFile, JSON.stringify(newAgents, null, 2));
             } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
+        }
+    }
+
+    private async exists(path: string): Promise<boolean> {
+        try {
+            await fs.access(path);
+            return true;
+        } catch {
+            return false;
         }
     }
 }
