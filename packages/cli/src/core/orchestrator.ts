@@ -555,13 +555,13 @@ export class Orchestrator {
         return this.storage.listAgents(projectId);
     }
 
-    public async saveAgent(agent: any): Promise<void> {
+    public async saveAgent(agent: any): Promise<string> {
         // Automatically inject current project ID if scope is project and it's missing
         if (agent.scope === 'project' && !agent.projectId && this._currentProjectId) {
             agent.projectId = this._currentProjectId;
             console.log(`[Orchestrator] Injected project ID ${this._currentProjectId} for agent ${agent.name}`);
         }
-        await this.storage.saveAgent(agent);
+        return await this.storage.saveAgent(agent);
     }
 
     public async setAgentMode(mode: 'standard' | 'autonomous'): Promise<void> {

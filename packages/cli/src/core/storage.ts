@@ -253,13 +253,14 @@ export class StorageService {
         return agents;
     }
 
-    async saveAgent(agent: import('./types.js').AgentDefinition): Promise<void> {
+    async saveAgent(agent: import('./types.js').AgentDefinition): Promise<string> {
+        let targetFile = '';
         if (agent.scope === 'global') {
             await this.ensureInitialized();
-            const globalFile = path.join(this.baseDir, 'agents.json');
+            targetFile = path.join(this.baseDir, 'agents.json');
             let agents: import('./types.js').AgentDefinition[] = [];
             try {
-                const data = await fs.readFile(globalFile, 'utf-8');
+                const data = await fs.readFile(targetFile, 'utf-8');
                 agents = JSON.parse(data);
             } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
 
@@ -267,15 +268,15 @@ export class StorageService {
             if (idx >= 0) agents[idx] = agent;
             else agents.push(agent);
 
-            await fs.writeFile(globalFile, JSON.stringify(agents, null, 2));
+            await fs.writeFile(targetFile, JSON.stringify(agents, null, 2));
         } else {
             if (!agent.projectId) throw new Error("Project ID required for project-scoped agent");
             await this.initializeProject(agent.projectId);
-            const projectFile = path.join(this.getProjectDir(agent.projectId), 'agents.json');
+            targetFile = path.join(this.getProjectDir(agent.projectId), 'agents.json');
 
             let agents: import('./types.js').AgentDefinition[] = [];
             try {
-                const data = await fs.readFile(projectFile, 'utf-8');
+                const data = await fs.readFile(targetFile, 'utf-8');
                 agents = JSON.parse(data);
             } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
 
@@ -283,8 +284,9 @@ export class StorageService {
             if (idx >= 0) agents[idx] = agent;
             else agents.push(agent);
 
-            await fs.writeFile(projectFile, JSON.stringify(agents, null, 2));
+            await fs.writeFile(targetFile, JSON.stringify(agents, null, 2));
         }
+        return targetFile;
     }
 
     async deleteAgent(id: string, scope: 'global' | 'project', projectId?: string): Promise<void> {

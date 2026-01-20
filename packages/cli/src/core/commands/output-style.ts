@@ -126,11 +126,12 @@ export class OutputStyleCommand implements Command {
 
             console.log(chalk.green("✔ Instructions generated."));
 
-            await orchestrator.pluginRegistry.saveOutputStyle({
+            const savedPath = await orchestrator.pluginRegistry.saveOutputStyle({
                 name: answers.name,
                 description: answers.description,
                 instructions: systemInstructions
             });
+            console.log(chalk.gray(`Saved to: ${savedPath}`));
 
             const { activate } = await inquirer.prompt([{
                 type: 'confirm',

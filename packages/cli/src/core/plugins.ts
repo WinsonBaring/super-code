@@ -310,7 +310,7 @@ export class PluginRegistry {
         return Array.from(this.outputStyles.values());
     }
 
-    async saveOutputStyle(style: OutputStyle): Promise<void> {
+    async saveOutputStyle(style: OutputStyle): Promise<string> {
         const safeName = style.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
         const filePath = path.join(this.userStylesDir, `${safeName}.md`);
 
@@ -327,6 +327,7 @@ ${style.instructions}
         if (process.env.DEBUG === 'true') {
             console.log(chalk.green(`[PluginRegistry] Saved style '${style.name}' to ${filePath}`));
         }
+        return filePath;
     }
 
     private async loadUserStyles() {

@@ -288,7 +288,7 @@ export class AgentCommand implements Command {
                 const projectId = orchestrator.currentProjectId || 'global';
                 const scope = orchestrator.currentProjectId ? 'project' : 'global';
 
-                await orchestrator.saveAgent({
+                const savedPath = await orchestrator.saveAgent({
                     id: randomUUID(),
                     name: config.name,
                     description: config.description,
@@ -302,6 +302,7 @@ export class AgentCommand implements Command {
                     updatedAt: Date.now()
                 });
                 console.log(chalk.green(`Agent '${config.name}' saved!`));
+                console.log(chalk.gray(`Location: ${savedPath}`));
 
                 // Optional: Switch immediately
                 const { switchNow } = await inquirer.prompt([{ type: 'confirm', name: 'switchNow', message: 'Switch to this agent now?', default: true }]);
