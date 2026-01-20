@@ -90,6 +90,11 @@ export class AutonomousAgent extends BaseAgent {
                 systemMsg += `\n\nPREVIOUS ATTEMPT FAILED. Critique: ${critique}\nAdjust the plan to address this failure.`;
             }
 
+            if (process.env.DEBUG === 'true') {
+                console.log(chalk.gray(`\n[DEBUG:Planning] System Prompt:\n${systemMsg}`));
+                console.log(chalk.gray(`[DEBUG:Planning] Goal: ${originalGoal}\n`));
+            }
+
             const activeModel = this.lcChatModel!;
             const response = await activeModel.invoke([
                 new SystemMessage(systemMsg),
