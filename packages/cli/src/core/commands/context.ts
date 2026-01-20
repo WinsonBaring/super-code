@@ -140,10 +140,12 @@ export class ContextCommand implements Command {
     private async exportContext(agent: any) {
         // Sub-menu for export options
         const exportType = await this.showInteractiveMenu([
-            { name: '📄 Export JSON (Full - with Thinking)', value: 'json_full' },
-            { name: '📄 Export JSON (Clean - filtered)', value: 'json_clean' },
-            { name: '📝 Export Text (Full - with Thinking)', value: 'text_full' },
-            { name: '📝 Export Text (Clean - filtered)', value: 'text_clean' },
+            { name: '📄 Export JSON (Full)', value: 'json_full' },
+            { name: '📄 Export JSON (Clean)', value: 'json_clean' },
+            { name: '📝 Export Text (Full)', value: 'text_full' },
+            { name: '📝 Export Text (Clean)', value: 'text_clean' },
+            { name: '📜 Export Compact Text (Full)', value: 'compact_full' },
+            { name: '📜 Export Compact Text (Clean)', value: 'compact_clean' },
             { name: '❌ Cancel', value: 'cancel' }
         ], () => {
             console.log(chalk.bold("\n--- Export Options ---"));
@@ -153,6 +155,7 @@ export class ContextCommand implements Command {
 
         const includeThinking = exportType.includes('full');
         const isJson = exportType.includes('json');
+        const isCompact = exportType.includes('compact');
 
         let history = agent.getHistory();
         if (!includeThinking) {
@@ -164,7 +167,8 @@ export class ContextCommand implements Command {
         if (!fs.existsSync(exportDir)) fs.mkdirSync(exportDir, { recursive: true });
 
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const filename = `context_${timestamp}${includeThinking ? '_full' : '_clean'}.${isJson ? 'json' : 'txt'}`;
+        const ext = isJson ? 'json' : 'txt';
+        const filename = `context_${timestamp}${includeThinking ? '_full' : '_clean'}${isCompact ? '_compact' : ''}.${ext}`;
         const filePath = path.join(exportDir, filename);
 
         if (isJson) {
@@ -180,15 +184,24 @@ export class ContextCommand implements Command {
             fs.writeFileSync(filePath, JSON.stringify(exportData, null, 2));
         } else {
             // Text Export
-            let content = `Session Export - ${new Date().toISOString()}\n`;
-            content += `Agent: ${agent.getConfig().name}\n`;
-            content += `--------------------------------------------------\n\n`;
+            let content = "";
+
+            if (!isCompact) {
+                content += `Session Export - ${new Date().toISOString()}\n`;
+                content += `Agent: ${agent.getConfig().name}\n`;
+                content += `--------------------------------------------------\n\n`;
+            }
 
             history.forEach((msg: any) => {
                 const role = msg.role.toUpperCase();
                 const text = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content, null, 2);
-                content += `[${role}] (${new Date(msg.timestamp || Date.now()).toLocaleTimeString()}):\n${text}\n\n`;
-                content += `--------------------------------------------------\n\n`;
+
+                if (isCompact) {
+                    content += `[${role}]\n${text}\n\n`;
+                } else {
+                    content += `[${role}] (${new Date(msg.timestamp || Date.now()).toLocaleTimeString()}):\n${text}\n\n`;
+                    content += `--------------------------------------------------\n\n`;
+                }
             });
 
             fs.writeFileSync(filePath, content);
