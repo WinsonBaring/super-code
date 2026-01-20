@@ -278,7 +278,18 @@ export class AutonomousAgent extends BaseAgent {
 
                 if (nodeName === 'planning') {
                     if (output && output.plan) {
-                        yield `\n\x1b[35m[Planning]\x1b[39m ${output.plan}\n`;
+                        const msg = `[Planning] ${output.plan}`;
+                        yield `\n\x1b[35m${msg}\x1b[39m\n`;
+
+                        // Persist thought process (hidden from LLM context, but available for export)
+                        this.messages.push({
+                            id: crypto.randomUUID(),
+                            parentId: this.getLastMessageId(),
+                            role: 'assistant',
+                            content: msg,
+                            metadata: { type: 'thinking', hidden: true },
+                            timestamp: Date.now()
+                        });
                     }
                 }
 
@@ -286,11 +297,31 @@ export class AutonomousAgent extends BaseAgent {
                     if (output) {
                         const critique = output.critique;
                         if (critique) {
-                            // Safely access retryCount if it exists, or fallback to unknown
                             const count = output.retryCount !== undefined ? output.retryCount : '?';
-                            yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning... (Cnt: ${count})\n`;
+                            const msg = `[Verification Failed] ${critique} (Cnt: ${count})`;
+                            yield `\n\x1b[31m${msg}\x1b[39m\n`;
+
+                            this.messages.push({
+                                id: crypto.randomUUID(),
+                                parentId: this.getLastMessageId(),
+                                role: 'assistant',
+                                content: msg,
+                                metadata: { type: 'thinking', hidden: true },
+                                timestamp: Date.now()
+                            });
+
                         } else {
-                            yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
+                            const msg = `[Verification Passed]`;
+                            yield `\n\x1b[32m${msg}\x1b[39m\n`;
+
+                            this.messages.push({
+                                id: crypto.randomUUID(),
+                                parentId: this.getLastMessageId(),
+                                role: 'assistant',
+                                content: msg,
+                                metadata: { type: 'thinking', hidden: true },
+                                timestamp: Date.now()
+                            });
                         }
                     }
                 }

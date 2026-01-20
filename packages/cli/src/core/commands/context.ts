@@ -159,7 +159,15 @@ export class ContextCommand implements Command {
     }
 
     private async exportContext(agent: any) {
-        const history = agent.getHistory();
+        console.log("Do you want to include internal thinking logs (Plans, Critiques)? (Y/n)");
+        const choice = await this.readInput();
+        const includeThinking = choice.toLowerCase() !== 'n';
+
+        let history = agent.getHistory();
+        if (!includeThinking) {
+            history = history.filter((m: any) => !m.metadata?.hidden);
+        }
+
         const stats = agent.getContextStats();
         const config = agent.getConfig();
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -173,7 +181,7 @@ export class ContextCommand implements Command {
             history: history
         };
 
-        const filename = `context_dump_${timestamp}.json`;
+        const filename = `context_dump_${timestamp}${includeThinking ? '_full' : '_clean'}.json`;
         const projectRoot = process.cwd();
         const exportDir = path.join(projectRoot, '.super-code', 'data', 'context');
 
@@ -185,6 +193,21 @@ export class ContextCommand implements Command {
 
         fs.writeFileSync(filePath, JSON.stringify(exportData, null, 2));
         console.log(chalk.green(`\n✅ Data exported to: ${chalk.underline(filePath)}`));
+    }
+
+    private async readInput(): Promise<string> {
+        if (process.stdin.isTTY) process.stdin.setRawMode(false);
+        const rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout
+        });
+
+        return new Promise(resolve => {
+            rl.question('> ', (answer) => {
+                rl.close();
+                resolve(answer.trim());
+            });
+        });
     }
 
     private async waitForKey(message: string): Promise<void> {

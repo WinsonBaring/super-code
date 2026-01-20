@@ -204,7 +204,8 @@ export class BaseAgent {
     protected getLangChainHistory(): BaseMessage[] {
         return this.messages
             .slice(0, -1) // Exclude current user message (passed as input)
-            .filter(m => m.role !== 'system') // System is in prompt
+            .slice(0, -1) // Exclude current user message
+            .filter(m => m.role !== 'system' && !m.metadata?.hidden) // Filter system prompt and hidden thinking logs
             .map(m => {
                 if (m.role === 'user') return new HumanMessage(m.content);
                 if (m.role === 'assistant') return new AIMessage(m.content);

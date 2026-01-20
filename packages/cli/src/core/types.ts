@@ -12,6 +12,7 @@ export interface Message {
     toolCallId?: string;
     timestamp?: number;
     attachments?: Attachment[];
+    metadata?: Record<string, any>;
 }
 
 export interface Attachment {
