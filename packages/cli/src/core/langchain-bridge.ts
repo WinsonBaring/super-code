@@ -12,8 +12,10 @@ import { McpClientManager } from '../mcp/client.js';
 
 import { z } from 'zod';
 
+import { RuleManager } from './rule-manager.js';
+
 export class LangChainMcpBridge {
-    constructor(private mcpManager: McpClientManager) { }
+    constructor(private mcpManager: McpClientManager, private ruleManager: RuleManager) { }
 
     private log(message: string, ...args: any[]) {
         if (process.env.DEBUG === 'true') {
@@ -33,7 +35,7 @@ export class LangChainMcpBridge {
                 const list = await client.listTools();
 
                 for (const toolDef of list.tools) {
-                    tools.push(new McpToolWrapper(client, serverName, toolDef));
+                    tools.push(new McpToolWrapper(client, serverName, toolDef, this.ruleManager));
                 }
             } catch (err) {
                 console.error(`[LangChainBridge] Failed to load tools from ${serverName}`, err);
@@ -53,22 +55,12 @@ class McpToolWrapper extends StructuredTool {
     constructor(
         private client: Client,
         private serverName: string,
-        private toolDef: any
+        private toolDef: any,
+        private ruleManager: RuleManager
     ) {
         super();
-        this.name = toolDef.name; // Naming collision risk? Maybe prefix?
+        this.name = toolDef.name;
         this.description = toolDef.description || `Tool provided by ${serverName}`;
-
-        // Convert JSON Schema to Zod
-        // Simple approximation for now: We treat inputs as generic if complex, 
-        // but ideally we parse the schema. 
-        // For robustness, we'll accept any object that matches the schema structure loosely 
-        // or just use z.object({}).passive() if possible, but LangChain prefers explicit schemas.
-
-        // For now, let's use a generic schema that allows any input, 
-        // relying on the LLM to follow the JSON schema provided in the description if needed,
-        // OR simply mapping the schema properties if they identify as standard types.
-
         this.schema = this.convertJsonSchemaToZod(toolDef.inputSchema);
     }
 
@@ -86,18 +78,8 @@ class McpToolWrapper extends StructuredTool {
 
         const shape: any = {};
         for (const [key, prop] of Object.entries(jsonSchema.properties) as any) {
-            if (prop.type === 'string') {
-                shape[key] = z.string().describe(prop.description || '');
-            } else if (prop.type === 'number' || prop.type === 'integer') {
-                shape[key] = z.number().describe(prop.description || '');
-            } else if (prop.type === 'boolean') {
-                shape[key] = z.boolean().describe(prop.description || '');
-            } else {
-                // Fallback for arrays/objects -> generic
-                shape[key] = z.any().describe(prop.description || '');
-            }
+            shape[key] = z.any().describe(prop.description || '');
         }
-        // TODO: Handle 'required' fields
         return z.object(shape);
     }
 
@@ -116,14 +98,26 @@ class McpToolWrapper extends StructuredTool {
             }
 
             const content = (result as any).content || [];
-            if (!Array.isArray(content)) return "Success";
+            let textContent = "Success";
 
-            const textContent = content
-                .filter((c: any) => c.type === 'text')
-                .map((c: any) => c.text)
-                .join('\n');
+            if (Array.isArray(content)) {
+                textContent = content
+                    .filter((c: any) => c.type === 'text')
+                    .map((c: any) => c.text)
+                    .join('\n') || "Success (No text output)";
+            }
 
-            return textContent || "Success (No text output)";
+            // --- RULE INJECTION ---
+            // Check for file arguments (common names used in MCP tools)
+            const filePath = input.path || input.TargetFile || input.AbsolutePath || input.file;
+            if (typeof filePath === 'string') {
+                const rules = this.ruleManager.getRulesForFile(filePath);
+                if (rules) {
+                    textContent += `\n\n\n=== ⚠️  ASISTANT RULES FOR ${filePath} ===\n${rules}\n==============================================\n`;
+                }
+            }
+
+            return textContent;
         } catch (err: any) {
             console.error(`[LangChainBridge] Execution error for ${this.name}:`, err);
             return `Error executing tool ${this.name}: ${err.message}`;

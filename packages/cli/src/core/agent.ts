@@ -2,6 +2,7 @@
 import { AgentConfig, Message, ToolDefinition } from './types.js';
 import { LLMProvider } from './llm.js';
 import chalk from 'chalk';
+import { TokenCounter } from './token-counter.js';
 import { randomUUID } from 'node:crypto';
 
 // LangChain
@@ -20,6 +21,7 @@ export class BaseAgent {
 
     protected lcChatModel?: ChatOpenAI;
     protected lcTools?: StructuredTool[];
+    protected tokenCounter: TokenCounter;
 
     constructor(
         protected config: AgentConfig,
@@ -31,6 +33,7 @@ export class BaseAgent {
         this.toolExecutor = toolExecutor;
         this.lcChatModel = lcChatModel;
         this.lcTools = lcTools;
+        this.tokenCounter = new TokenCounter(config.model || 'gpt-4o');
 
         if (config.systemPrompt) {
             this.messages.push({
@@ -148,5 +151,80 @@ export class BaseAgent {
 
     public setHistory(messages: Message[]): void {
         this.messages = messages;
+    }
+
+    // --- Context Management ---
+
+    public getContextStats() {
+        // 1. System Prompt (Rules)
+        const systemMsg = this.messages.find(m => m.role === 'system');
+        const systemTokens = systemMsg ? this.tokenCounter.countMessage(systemMsg) : 0;
+
+        // 2. Conversation History
+        const historyMsgs = this.messages.filter(m => m.role !== 'system');
+        const historyTokens = this.tokenCounter.countMessages(historyMsgs);
+
+        // 3. Total
+        const totalTokens = systemTokens + historyTokens;
+
+        // Max Context (Hardcoded defaults for now, ideally per model)
+        const maxTokens = 128000; // GPT-4o default
+
+        return {
+            systemTokens,
+            historyTokens,
+            totalTokens,
+            maxTokens,
+            systemPercent: Math.round((systemTokens / maxTokens) * 100),
+            historyPercent: Math.round((historyTokens / maxTokens) * 100),
+            totalPercent: Math.round((totalTokens / maxTokens) * 100)
+        };
+    }
+
+    public async compactContext(): Promise<void> {
+        console.log(chalk.yellow(`[Agent] Compacting context (Current Size: ${this.messages.length} messages)...`));
+
+        // Strategy: Summarize oldest 50% of history (excluding system prompt)
+        const systemMsg = this.messages.find(m => m.role === 'system');
+        let history = this.messages.filter(m => m.role !== 'system');
+
+        if (history.length < 5) return; // Nothing to compact
+
+        const cutOff = Math.floor(history.length * 0.5);
+        const toSummarize = history.slice(0, cutOff);
+        const toKeep = history.slice(cutOff);
+
+        // Generate Summary (using a temporary LLM call)
+        // We use the same LLM provider but a generic request
+        const summaryPrompt = "Summarize the following conversation history concisely, preserving key decisions and technical details:\n\n" +
+            toSummarize.map(m => `${m.role.toUpperCase()}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`).join('\n');
+
+        try {
+            const summaryRes = await this.llm.generate([{
+                id: randomUUID(),
+                role: 'user',
+                content: summaryPrompt,
+                timestamp: Date.now()
+            }]);
+
+            const summaryText = summaryRes.content;
+
+            // Reconstruct Messages
+            this.messages = [];
+            if (systemMsg) this.messages.push(systemMsg);
+
+            this.messages.push({
+                id: randomUUID(),
+                role: 'system',
+                content: `(Context Compacted) Previous conversation summary: ${summaryText}`,
+                timestamp: Date.now()
+            });
+
+            this.messages.push(...toKeep);
+
+            console.log(chalk.green(`[Agent] Compaction complete. Reduced to ${this.messages.length} messages.`));
+        } catch (err) {
+            console.error(chalk.red(`[Agent] Failed to compact context:`), err);
+        }
     }
 }

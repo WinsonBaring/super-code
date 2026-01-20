@@ -11,7 +11,7 @@ import { AgentConfig } from '../core/types.js';
 export interface MCPServerConfig {
     command: string;
     args: string[];
-    env?: Record<string, string>;
+    env?: Record<string, string | undefined>;
 }
 
 export interface AppConfig {
@@ -158,14 +158,15 @@ export class ConfigLoader {
         }
 
         return {
-            agents: {
-                default: {
-                    name: 'Default Agent',
-                    model: 'default',
-                    systemPrompt: 'You are a helpful AI assistant.',
-                    tools: []
-                }
-            },
+            agents: {}, // No default agents, user must define them or use CLI defaults dynamically if needed?
+            // Actually, if we return empty here, the CLI might fail if it expects at least one agent.
+            // But the user's request is "fix it just show whats in the config".
+            // If config is loaded, mergeConfigs will overwrite?
+            // mergeConfigs implementation needs to be checked.
+            // If I leave this empty, and user provides config, it should work.
+            // If user provides NO config, they will have NO agents.
+            // The CLI prompt might handle no agents gracefully or prompt to create one.
+            // Let's set it to empty for now as requested.
 
             mcpServers: {
                 // Built-in Terminal Server

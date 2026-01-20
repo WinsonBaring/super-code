@@ -2,6 +2,7 @@
 import { BaseAgent, ToolExecutor } from './agent.js';
 import { AgentConfig, ToolDefinition } from './types.js';
 import { LLMProvider } from './llm.js';
+import chalk from 'chalk';
 import { ChatOpenAI } from '@langchain/openai';
 import { StructuredTool } from '@langchain/core/tools';
 import { END, StateGraph, START } from '@langchain/langgraph';
@@ -76,7 +77,7 @@ export class AutonomousAgent extends BaseAgent {
             const model = this.lcChatModel.bindTools(this.lcTools);
 
             // Check if we already have the autonomous system prompt
-            const hasAutoPrompt = messages.some(m => m.role === 'system' && m.content.includes('Autonomous Mode'));
+            const hasAutoPrompt = messages.some(m => m instanceof SystemMessage && typeof m.content === 'string' && m.content.includes('Autonomous Mode'));
             let messagesToContext = messages;
 
             if (!hasAutoPrompt) {
@@ -88,19 +89,65 @@ export class AutonomousAgent extends BaseAgent {
                     "3. You are expected to loop as many times as needed to solve the problem (up to 50 steps).\n" +
                     "4. Only say 'I cannot do this' if it is physically impossible (e.g., missing credentials you can't get)."
                 );
-                // We want this to be high priority, so maybe append it last as a reminder, or prepend?
-                // Prepending to history is safer to avoid confusing the flow, but appending a "User/System Reminder" works better for LLM attention.
-                // Let's prepend it to the effective context sent to the model (not affecting persistent history if possible, but here we are using state.messages).
-                // Actually, let's just create a new array for the invoke.
                 messagesToContext = [autoSystemMsg, ...messages];
             }
 
-            const response = await model.invoke(messagesToContext, config);
+            try {
+                const response = await model.invoke(messagesToContext, config);
+                return {
+                    messages: [response],
+                    iterations: 1
+                };
+            } catch (error: any) {
+                // Check for context length error
+                const isContextError = error.message && (
+                    error.message.includes("context_length_exceeded") ||
+                    error.message.includes("maximum context length") ||
+                    error.code === 'context_length_exceeded'
+                );
 
-            return {
-                messages: [response],
-                iterations: 1
-            };
+                if (isContextError) {
+                    console.log(chalk.red("[AutonomousAgent] Context Limit Exceeded! Attempting auto-compaction..."));
+                    await this.compactContext();
+
+                    // Retry ONCE with new compacted history
+                    // We need to fetch the new history which has been compacted in 'this.messages'
+                    // But we need to convert it to LangChain format or just use what we have?
+                    // getLangChainHistory() converts 'this.messages' (BaseAgent) to LangChain messages.
+
+                    const compactedHistory = this.getLangChainHistory();
+
+                    // Re-add System Prompt if we have one separate from history?
+                    // In BaseAgent, system prompt is in 'this.messages'.
+                    // getLangChainHistory() FILTERS OUT system prompt.
+                    // So we must manually re-add the Autonomous System Prompt.
+
+                    // Also check for user's original system prompt?
+                    // The 'messagesToContext' logic above added 'autoSystemMsg'.
+
+                    const newMessagesToContext = [
+                        // Re-add the specific Auto-Mode system prompt
+                        new SystemMessage(
+                            "You are in AUTONOMOUS MODE. Your goal is to complete the user's request fully.\n" +
+                            "RULES:\n" +
+                            "1. If a tool fails or returns an error, DO NOT STOP. Analyze the error, fix the command or code, and RETRY.\n" +
+                            "2. Do not excuse yourself or ask for permission to fix it. Just fix it.\n" +
+                            "3. You are expected to loop as many times as needed to solve the problem (up to 50 steps).\n" +
+                            "4. Only say 'I cannot do this' if it is physically impossible (e.g., missing credentials you can't get)."
+                        ),
+                        ...compactedHistory
+                    ];
+
+                    console.log(chalk.yellow("[AutonomousAgent] Retrying with compacted context..."));
+                    const response = await model.invoke(newMessagesToContext, config);
+                    return {
+                        messages: [response],
+                        iterations: 1
+                    };
+                }
+
+                throw error;
+            }
         };
 
         const callTools = async (state: AgentState, config?: RunnableConfig) => {

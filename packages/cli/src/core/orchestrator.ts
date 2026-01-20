@@ -21,6 +21,7 @@ import path from 'node:path';
 import { ChatOpenAI } from '@langchain/openai';
 import { LangChainMcpBridge } from './langchain-bridge.js';
 import { StructuredTool } from '@langchain/core/tools';
+import { RuleManager } from './rule-manager.js';
 
 export class Orchestrator {
     private defaultAgent: BaseAgent | null = null;
@@ -43,6 +44,7 @@ export class Orchestrator {
     public get currentProjectId(): string | null { return this._currentProjectId; }
     private configLoader: ConfigLoader;
     public pluginRegistry: PluginRegistry; // Public for CLI access
+    private ruleManager: RuleManager;
 
     private debugMode: boolean = process.env.DEBUG === 'true';
 
@@ -108,7 +110,8 @@ export class Orchestrator {
         this.storage = new StorageService();
 
         this.mcpManager = new McpClientManager();
-        this.lcBridge = new LangChainMcpBridge(this.mcpManager);
+        this.ruleManager = new RuleManager();
+        this.lcBridge = new LangChainMcpBridge(this.mcpManager, this.ruleManager);
         this.contextEngine = new ContextEngine(this.storage, this.llmProvider);
     }
 
@@ -122,11 +125,27 @@ export class Orchestrator {
         // Load Plugins
         await this.loadPlugins();
 
+        // Initialize Rule Manager
+        await this.ruleManager.loadRules();
+        const globalRules = this.ruleManager.getGlobalRules();
+        if (globalRules) {
+            console.log(chalk.blue(`[Orchestrator] Loaded Global Rules:\n${globalRules.split('\n')[0]}...`));
+            this.injectGlobalRules(globalRules);
+        }
+
         // Initial setup with global config
         try {
             await this.reloadConfig();
         } catch (err) {
             console.error("[Orchestrator] Failed initial config load", err);
+        }
+    }
+
+    private injectGlobalRules(rules: string) {
+        for (const agentConfig of Object.values(this.configLoader.load().agents)) {
+            if (agentConfig.systemPrompt) {
+                agentConfig.systemPrompt += `\n\n### GLOBAL PROJECT RULES ###\n${rules}`;
+            }
         }
     }
 
@@ -194,14 +213,18 @@ export class Orchestrator {
             }
         };
 
+        const globalRules = this.ruleManager.getGlobalRules();
         const SYSTEM_SUFFIX = "\n\n[SYSTEM NOTICE]\nYou are running in an interactive CLI environment. Your output is streamed directly to the user's terminal. You CAN and SHOULD stream your response. Do not say you cannot stream. Be concise and helpful.";
 
         for (const [key, config] of Object.entries(appConfig.agents)) {
-            if (config.systemPrompt) {
-                config.systemPrompt += SYSTEM_SUFFIX;
-            } else {
-                config.systemPrompt = "You are a helpful AI assistant." + SYSTEM_SUFFIX;
+            let prompt = config.systemPrompt || "You are a helpful AI assistant.";
+            prompt += SYSTEM_SUFFIX;
+
+            if (globalRules) {
+                prompt += `\n\n### GLOBAL PROJECT RULES ###\n${globalRules}`;
             }
+            config.systemPrompt = prompt;
+
             if (config.mode === 'standard') {
                 this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
             } else {
