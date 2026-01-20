@@ -285,8 +285,32 @@ export class AgentCommand implements Command {
             }]);
 
             if (confirm) {
-                const projectId = orchestrator.currentProjectId || 'global';
-                const scope = orchestrator.currentProjectId ? 'project' : 'global';
+                let scope: 'global' | 'project' = 'global';
+                let projectId: string | undefined = orchestrator.currentProjectId || undefined;
+
+                // If inside a project, ask for scope preference
+                if (projectId) {
+                    const { selectedScope } = await inquirer.prompt([{
+                        type: 'list',
+                        name: 'selectedScope',
+                        message: 'Where should this agent be stored?',
+                        choices: [
+                            { name: '🌍 Global (User Level - Available everywhere)', value: 'global' },
+                            { name: '📂 Project (This Project - Available only here)', value: 'project' }
+                        ],
+                        default: 'project'
+                    }]);
+                    scope = selectedScope;
+
+                    // If global chosen even when in project, clear projectId for the agent record
+                    if (scope === 'global') {
+                        projectId = undefined;
+                    }
+                } else {
+                    // Not in a project -> Default to global
+                    scope = 'global';
+                    projectId = undefined;
+                }
 
                 const savedPath = await orchestrator.saveAgent({
                     id: randomUUID(),
