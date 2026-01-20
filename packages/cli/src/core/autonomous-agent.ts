@@ -267,62 +267,53 @@ export class AutonomousAgent extends BaseAgent {
 
         try {
             // Use streamEvents (v2) for granular token streaming
-            const stream = await this.graph.streamEvents(inputs, {
-                ...config,
-                version: 'v2'
-            });
+            // Use standard graph.stream() for node-level updates (faster, no token delay)
+            const stream = await this.graph.stream(inputs, config);
 
             let finalResponse = "";
 
-            for await (const event of stream) {
-                const nodeName = event.metadata?.langgraph_node;
+            for await (const chunk of stream) {
+                const nodeName = Object.keys(chunk)[0];
+                const output = chunk[nodeName];
 
-                if (process.env.DEBUG === 'true') {
-                    console.log(`[DEBUG:Event] ${event.event} Node: ${nodeName}`, "Keys:", Object.keys(event.data));
-                    // Commented out to reduce noise, enable if needed.
-                }
-
-                // 1. Planning Output (captured at end of planning node execution)
-                if (event.event === 'on_chain_end' && nodeName === 'planning') {
-                    const output = event.data.output;
+                if (nodeName === 'planning') {
                     if (output && output.plan) {
                         yield `\n\x1b[35m[Planning]\x1b[39m ${output.plan}\n`;
                     }
                 }
 
-                // 2. Verification Output
-                if (event.event === 'on_chain_end' && nodeName === 'verification') {
-                    const output = event.data.output;
+                if (nodeName === 'verification') {
                     if (output) {
                         const critique = output.critique;
                         if (critique) {
-                            yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning...\n`;
+                            // Safely access retryCount if it exists, or fallback to unknown
+                            const count = output.retryCount !== undefined ? output.retryCount : '?';
+                            yield `\n\x1b[31m[Verification Failed]\x1b[39m ${critique}. Re-planning... (Cnt: ${count})\n`;
                         } else {
                             yield `\n\x1b[32m[Verification Passed]\x1b[39m\n`;
                         }
                     }
                 }
 
-                // 3. Agent Token Streaming (on_chat_model_stream)
-                if (event.event === 'on_chat_model_stream' && nodeName === 'agent') {
-                    const chunk = event.data.chunk;
-                    // chunk is AIMessageChunk
-                    if (chunk && chunk.content) {
-                        const text = chunk.content.toString();
-                        if (process.env.DEBUG === 'true') {
-                            // process.stdout.write(`[Chunk:${text.length}]`);
-                        }
-                        yield text;
-                        finalResponse += text;
+                if (nodeName === 'agent') {
+                    // Capture the latest agent message
+                    const lastMsg = output.messages ? output.messages[output.messages.length - 1] : null;
+                    if (lastMsg && lastMsg.content) {
+                        finalResponse = typeof lastMsg.content === 'string' ? lastMsg.content : JSON.stringify(lastMsg.content);
                     }
                 }
 
-                // 4. Tool Usage Notification (on_tool_start)
-                if (event.event === 'on_tool_start' && nodeName === 'tools') {
-                    // event.name is tool name
-                    yield `\n\x1b[90m> Using tool: ${event.name}\x1b[39m\n`;
+                if (nodeName === 'tools') {
+                    if (output.messages) {
+                        for (const m of output.messages) {
+                            if (m.name) yield `\n\x1b[90m> Tool Result: ${m.name}\x1b[39m\n`;
+                        }
+                    }
                 }
             }
+
+            // Output the final response at the very end
+            yield `\n${finalResponse}\n`;
 
             this.messages.push({
                 id: crypto.randomUUID(),
