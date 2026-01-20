@@ -16,6 +16,7 @@ interface AgentState {
     iterations: number;
     plan: string;
     critique: string;
+    retryCount: number;
 }
 
 export class AutonomousAgent extends BaseAgent {
@@ -66,7 +67,7 @@ export class AutonomousAgent extends BaseAgent {
                 default: () => "",
             },
             iterations: {
-                reducer: (x: number, y: number) => x + y,
+                reducer: (x: number, y: number) => x + y, // Accumulate iterations
                 default: () => 0,
             },
             plan: {
@@ -76,13 +77,18 @@ export class AutonomousAgent extends BaseAgent {
             critique: {
                 reducer: (x: string, y: string) => y || x,
                 default: () => "",
+            },
+            retryCount: {
+                reducer: (x: number, y: number) => y !== undefined ? y : x, // Overwrite with new value
+                default: () => 0,
             }
         };
 
         // --- NODES ---
 
-        // 1. Planning Node
+        // 1. Planning Node (Unchanged)
         const planningNode = async (state: AgentState, config?: RunnableConfig) => {
+            // ... existing implementation ...
             const { originalGoal, critique } = state;
 
             let systemMsg = "You are a pragmatic Technical Planner. Break down the user's request into a concise, actionable checklist of steps.";
@@ -101,89 +107,66 @@ export class AutonomousAgent extends BaseAgent {
                 new HumanMessage(`Goal: ${originalGoal}`)
             ], config);
 
-            // We return the plan string and add it to history as a system note? 
-            // Better to just store it in state, and maybe inject it into context for the agent.
             const planText = String(response.content);
 
             return {
                 plan: planText,
-                // Add a message to history so the user/agent sees the plan
                 messages: [new AIMessage(`📋 **Current Plan**:\n${planText}`)]
             };
         };
 
-        // 2. Execution Node (The "Agent")
+        // 2. Execution Node (Unchanged logic, just ensure imports match context)
         const agentNode = async (state: AgentState, config?: RunnableConfig) => {
             const { messages, plan } = state;
-
             if (!this.lcChatModel) throw new Error("No model");
             if (!this.lcTools) throw new Error("No tools");
-
-            // Bind tools
             const model = this.lcChatModel.bindTools(this.lcTools);
-
-            // Construct Context
-            // We inject the PLAN into the system prompt dynamicially
-            const systemPrompt =
-                `You are an Autonomous Agent. Execute the following plan:\n\n${plan}\n\n` +
-                `RULES:\n` +
-                `1. Use tools to execute steps.\n` +
-                `2. If a tool fails, retry with fixes.\n` +
-                `3. When you believe you are done with the ENTIRE plan, output "FINAL ANSWER".`;
-
+            const systemPrompt = `You are an Autonomous Agent. Execute the following plan:\n\n${plan}\n\nRULES:\n1. Use tools to execute steps.\n2. If a tool fails, retry with fixes.\n3. When you believe you are done with the ENTIRE plan, output "FINAL ANSWER".`; // Simplified for brevity
             const messagesToContext = [
                 new SystemMessage(systemPrompt),
-                ...messages.filter(m => !(m instanceof SystemMessage)) // Filter old system prompts to avoid confusion
+                ...messages.filter(m => !(m instanceof SystemMessage))
             ];
-
             const response = await model.invoke(messagesToContext, config);
-
-            return {
-                messages: [response],
-                iterations: 1
-            };
+            return { messages: [response], iterations: 1 };
         };
 
-        // 3. Tool Node
+        // 3. Tool Node (Unchanged)
         const toolsNode = async (state: AgentState, config?: RunnableConfig) => {
+            // ... existing impl from file read ...
             const { messages } = state;
             const lastMessage = messages[messages.length - 1];
-            if (!(lastMessage instanceof AIMessage) || !lastMessage.tool_calls) {
-                return { messages: [] };
-            }
-
+            if (!(lastMessage instanceof AIMessage) || !lastMessage.tool_calls) { return { messages: [] }; }
             const toolMessages = await Promise.all(lastMessage.tool_calls.map(async (tc) => {
                 const tool = this.lcTools?.find(t => t.name === tc.name);
                 let content = "Tool not found";
-                if (tool) {
-                    try {
-                        content = await tool.invoke(tc.args, config);
-                    } catch (error: any) {
-                        content = `Error: ${error.message}`;
-                    }
-                }
-                return new ToolMessage({
-                    tool_call_id: tc.id!,
-                    content: typeof content === 'string' ? content : JSON.stringify(content),
-                    name: tc.name
-                });
+                if (tool) { try { content = await tool.invoke(tc.args, config); } catch (error: any) { content = `Error: ${error.message}`; } }
+                return new ToolMessage({ tool_call_id: tc.id!, content: typeof content === 'string' ? content : JSON.stringify(content), name: tc.name });
             }));
-
             return { messages: toolMessages };
         };
 
-        // 4. Verification Node
+        // 4. Verification Node (UPDATED)
         const verificationNode = async (state: AgentState, config?: RunnableConfig) => {
-            const { originalGoal, messages } = state;
+            const { originalGoal, messages, retryCount } = state;
+
+            const currentRetries = retryCount || 0;
+            const MAX_RETRIES = 3;
+
+            if (currentRetries >= MAX_RETRIES) {
+                if (process.env.DEBUG === 'true') console.log(chalk.red(`[Verification] Max retries (${MAX_RETRIES}) reached. Forcing pass.`));
+                return {
+                    critique: "",
+                    retryCount: currentRetries
+                };
+            }
 
             // Extract the last few interaction results for context
-            // A simple "Critic" prompt
             const systemMsg = "You are a QA Verification Specialist. Review the interaction history and determine if the user's original goal has been FULLY satisfied.";
 
             const activeModel = this.lcChatModel!;
             const response = await activeModel.invoke([
                 new SystemMessage(systemMsg),
-                ...messages.slice(-10), // Give last 10 messages context
+                ...messages.slice(-10),
                 new HumanMessage(`Original Goal: ${originalGoal}\n\nDid the agent succeed? If not, provide a critique. Start with 'Yes' or 'No'.`)
             ], config);
 
@@ -191,9 +174,12 @@ export class AutonomousAgent extends BaseAgent {
             const succeeded = content.toLowerCase().startsWith("yes");
 
             if (succeeded) {
-                return { critique: "" };
+                return { critique: "", retryCount: currentRetries }; // Keep count or reset? 
             } else {
-                return { critique: content };
+                return {
+                    critique: content,
+                    retryCount: currentRetries + 1
+                };
             }
         };
 
@@ -288,6 +274,11 @@ export class AutonomousAgent extends BaseAgent {
             for await (const event of stream) {
                 const nodeName = event.metadata?.langgraph_node;
 
+                if (process.env.DEBUG === 'true') {
+                    console.log(`[DEBUG:Event] ${event.event} Node: ${nodeName}`, "Keys:", Object.keys(event.data));
+                    // Commented out to reduce noise, enable if needed.
+                }
+
                 // 1. Planning Output (captured at end of planning node execution)
                 if (event.event === 'on_chain_end' && nodeName === 'planning') {
                     const output = event.data.output;
@@ -315,6 +306,9 @@ export class AutonomousAgent extends BaseAgent {
                     // chunk is AIMessageChunk
                     if (chunk && chunk.content) {
                         const text = chunk.content.toString();
+                        if (process.env.DEBUG === 'true') {
+                            // process.stdout.write(`[Chunk:${text.length}]`);
+                        }
                         yield text;
                         finalResponse += text;
                     }
