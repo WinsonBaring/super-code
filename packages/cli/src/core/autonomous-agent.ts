@@ -260,7 +260,10 @@ export class AutonomousAgent extends BaseAgent {
             originalGoal: userInput
         };
 
-        const config: RunnableConfig = { runName: "AutonomousAgent" };
+        const config: RunnableConfig = {
+            runName: "AutonomousAgent",
+            recursionLimit: 100 // Allow for more steps before hitting safety limit
+        };
 
         try {
             // Use streamEvents (v2) for granular token streaming
