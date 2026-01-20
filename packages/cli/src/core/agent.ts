@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 // LangChain
 import { ChatOpenAI } from '@langchain/openai';
 import { StructuredTool } from '@langchain/core/tools';
-import { HumanMessage, AIMessage, SystemMessage, BaseMessage } from '@langchain/core/messages';
+import { HumanMessage, AIMessage, SystemMessage, BaseMessage, ToolMessage, AIMessageChunk } from '@langchain/core/messages';
 
 // @ts-ignore - Check package.json exports if this fails, but strictly relying on 'langchain' main export
 import { createAgent } from 'langchain';
@@ -131,7 +131,74 @@ export class BaseAgent {
     }
 
     protected async *runLangChainLoopStream(input: string): AsyncGenerator<string, void, void> {
-        // ...
+        if (!this.lcChatModel || !this.lcTools) {
+            yield "Error: Model or tools not configured.";
+            return;
+        }
+
+        const modelWithTools = this.lcChatModel.bindTools(this.lcTools);
+        let currentMessages = this.getLangChainHistory();
+        currentMessages.push(new HumanMessage(input));
+
+        let iterations = 0;
+        const MAX_ITERATIONS = 10;
+
+        while (iterations < MAX_ITERATIONS) {
+            iterations++;
+            const stream = await modelWithTools.stream(currentMessages);
+
+            let finalChunk: AIMessageChunk | null = null;
+            let accumulatedContent = "";
+
+            for await (const chunk of stream) {
+                if (chunk.content) {
+                    const text = chunk.content.toString();
+                    yield text;
+                    accumulatedContent += text;
+                }
+                // Accumulate to reconstruct the full AIMessage with tool_calls
+                if (!finalChunk) finalChunk = chunk;
+                else finalChunk = finalChunk.concat(chunk);
+            }
+
+            if (!finalChunk) break;
+
+            currentMessages.push(finalChunk);
+
+            if (finalChunk.tool_calls && finalChunk.tool_calls.length > 0) {
+                for (const tc of finalChunk.tool_calls) {
+                    const tool = this.lcTools.find(t => t.name === tc.name);
+                    yield `\n\x1b[90m> Using tool: ${tc.name}\x1b[39m\n`;
+
+                    if (tool) {
+                        try {
+                            // Execute tool
+                            const toolResult = await tool.invoke(tc.args);
+                            currentMessages.push(new ToolMessage({
+                                tool_call_id: tc.id!,
+                                content: typeof toolResult === 'string' ? toolResult : JSON.stringify(toolResult),
+                                name: tc.name
+                            }));
+                        } catch (e: any) {
+                            currentMessages.push(new ToolMessage({
+                                tool_call_id: tc.id!,
+                                content: `Error: ${e.message}`,
+                                name: tc.name
+                            }));
+                        }
+                    } else {
+                        currentMessages.push(new ToolMessage({
+                            tool_call_id: tc.id!,
+                            content: "Tool not found",
+                            name: tc.name
+                        }));
+                    }
+                }
+            } else {
+                // No tool calls, we are done
+                break;
+            }
+        }
     }
 
     protected getLangChainHistory(): BaseMessage[] {
