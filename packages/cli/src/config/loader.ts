@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import yaml from 'yaml';
+
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -34,55 +34,21 @@ export class ConfigLoader {
         // 0. Base Default Config
         let config = this.getDefaultConfig();
 
-        // 1. Global Config (~/.super-code/config.yaml)
-        const globalConfig = this.loadConfigFile(this.globalConfigPath);
-        if (globalConfig) {
-            config = this.mergeConfigs(config, globalConfig);
-        }
-
-        // 2. Global MCP JSON (~/.super-code/mcp.json)
+        // 1. Global MCP JSON (~/.super-code/mcp.json)
         const globalMcp = this.loadMcpJson(path.join(os.homedir(), '.super-code'));
         if (globalMcp) {
             config.mcpServers = { ...config.mcpServers, ...globalMcp };
         }
 
-        // 3. Context Config (CWD .super-code/config.yaml)
-        const cwdConfigPath = path.join(process.cwd(), '.super-code', 'config.yaml');
-        const cwdConfig = this.loadConfigFile(cwdConfigPath);
-        if (cwdConfig) {
-            // Logic: Context config overrides/extends Global
-            if (process.env.DEBUG === 'true') {
-                console.log(`[ConfigLoader] Loaded context configuration from ${cwdConfigPath}`);
-            }
-            config = this.mergeConfigs(config, cwdConfig);
-        }
-
-        // 4. Context MCP JSON (CWD mcp.json)
-        const cwdMcp = this.loadMcpJson(process.cwd());
+        // 2. Context MCP JSON (CWD mcp.json)
+        const cwdMcp = this.loadMcpJson(path.join(process.cwd(), '.super-code'));
         if (cwdMcp) {
             config.mcpServers = { ...config.mcpServers, ...cwdMcp };
         }
 
-        // 5. Explicit Project Config (if provided)
-        // If projectId is provided, we specifically load that project's config and merge ON TOP.
-        if (projectId) {
-            const projectConfigPath = path.join(os.homedir(), '.super-code', 'projects', projectId, 'config.yaml');
-            const projectConfig = this.loadConfigFile(projectConfigPath);
-
-            if (projectConfig) {
-                config = this.mergeConfigs(config, projectConfig);
-            }
-        }
-
-
-
         // 3. Inject Configured Env Vars into process.env
         if (config.env) {
             for (const [key, value] of Object.entries(config.env)) {
-                // Config takes precedence over existing env? 
-                // User said "all configuration should be in the config", so likely yes.
-                // Or maybe only if not set? 
-                // Let's allow override. If user puts it in config.yaml, they mean it.
                 process.env[key] = value;
             }
         }
@@ -98,28 +64,23 @@ export class ConfigLoader {
         return paths;
     }
 
-    private loadConfigFile(filePath: string): AppConfig | null {
-        if (!fs.existsSync(filePath)) {
-            return null;
-        }
-        try {
-            const fileContents = fs.readFileSync(filePath, 'utf8');
-            const config = yaml.parse(fileContents) as AppConfig;
-
-            // Support 'agent' alias for 'agents'
-            if (config.agent && !config.agents) {
-                config.agents = config.agent;
-            } else if (config.agent && config.agents) {
-                // Merge if both exist? Or prefer agents? 
-                // Let's merge
-                config.agents = { ...config.agents, ...config.agent };
+    private loadMcpJson(dirPath: string): Record<string, MCPServerConfig> | undefined {
+        const jsonPath = path.join(dirPath, 'mcp.json');
+        if (fs.existsSync(jsonPath)) {
+            try {
+                const content = fs.readFileSync(jsonPath, 'utf8');
+                const parsed = JSON.parse(content);
+                if (parsed && typeof parsed === 'object' && parsed.mcpServers) {
+                    if (process.env.DEBUG === 'true') {
+                        console.log(`[ConfigLoader] Loaded MCP config from ${jsonPath}`);
+                    }
+                    return this.substituteEnvVars(parsed.mcpServers);
+                }
+            } catch (e) {
+                console.error(`[ConfigLoader] Failed to parse ${jsonPath}`, e);
             }
-
-            return this.substituteEnvVars(config);
-        } catch (e) {
-            console.error(`Failed to load config file at ${filePath}`, e);
-            return null;
         }
+        return undefined;
     }
 
     private substituteEnvVars(config: any): any {
@@ -148,33 +109,7 @@ export class ConfigLoader {
         return config;
     }
 
-    private mergeConfigs(base: AppConfig, override: AppConfig): AppConfig {
-        return {
-            agents: { ...base.agents, ...override.agents },
-            mcpServers: { ...base.mcpServers, ...override.mcpServers },
-            env: { ...base.env, ...override.env }
-        };
-    }
 
-    private loadMcpJson(dirPath: string): Record<string, MCPServerConfig> | undefined {
-        const jsonPath = path.join(dirPath, 'mcp.json');
-        if (fs.existsSync(jsonPath)) {
-            try {
-                const content = fs.readFileSync(jsonPath, 'utf8');
-                const parsed = JSON.parse(content);
-                if (parsed && typeof parsed === 'object' && parsed.mcpServers) {
-                    if (process.env.DEBUG === 'true') {
-                        console.log(`[ConfigLoader] Loaded MCP config from ${jsonPath}`);
-                    }
-                    // Apply substitution to the loaded JSON
-                    return this.substituteEnvVars(parsed.mcpServers);
-                }
-            } catch (e) {
-                console.error(`[ConfigLoader] Failed to parse ${jsonPath}`, e);
-            }
-        }
-        return undefined;
-    }
 
     private getDefaultConfig(): AppConfig {
         // Resolve path to the bundled terminal server

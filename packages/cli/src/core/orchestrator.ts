@@ -115,7 +115,7 @@ export class Orchestrator {
         this.contextEngine = new ContextEngine(this.storage, this.llmProvider);
     }
 
-    public async init() {
+    public async init(options: { skipInitialConfig?: boolean } = {}) {
         try {
             await this.storage.initialize();
         } catch (err) {
@@ -135,7 +135,11 @@ export class Orchestrator {
 
         // Initial setup with global config
         try {
-            await this.reloadConfig();
+            if (!options.skipInitialConfig) {
+                await this.reloadConfig();
+            } else {
+                this.log("[Orchestrator] Skipping initial config load (lazy load).");
+            }
         } catch (err) {
             console.error("[Orchestrator] Failed initial config load", err);
         }
@@ -165,16 +169,47 @@ export class Orchestrator {
         const appConfig = this.configLoader.load(projectId);
 
         // 1. Reset and Reconnect MCP
-        // 1. Reset and Reconnect MCP
-        await this.mcpManager.disconnectAll();
+        // 1. Smart Reconnect MCP
+        // Instead of disconnecting all, we diff the configs.
+        const currentServerNames = this.mcpManager.getAllServerNames();
+        const newServerNames = Object.keys(appConfig.mcpServers || {});
+
+        // A. Identify servers to REMOVE
+        const toRemove = currentServerNames.filter(name => !newServerNames.includes(name));
+        for (const name of toRemove) {
+            this.log(`[Orchestrator] Disconnecting removed MCP server: '${name}'`);
+            await this.mcpManager.disconnect(name);
+        }
+
+        // B. Identify servers to ADD or UPDATE
         if (appConfig.mcpServers) {
-            this.log(`[Orchestrator] Connecting to ${Object.keys(appConfig.mcpServers).length} MCP servers...`);
-            // Use Promise.all to connect in parallel, or await in loop
-            const connections = Object.entries(appConfig.mcpServers).map(async ([name, config]) => {
-                this.log(`[Orchestrator] Connecting MCP '${name}' with args:`, config.args);
-                await this.mcpManager.connectToServer(name, config);
-            });
-            await Promise.all(connections);
+            const connectPromises = [];
+            for (const [name, config] of Object.entries(appConfig.mcpServers)) {
+                const currentConfig = this.mcpManager.getServerConfig(name);
+
+                // Simple equality check for config (JSON stringify is "good enough" for config objects)
+                const isConfigSame = currentConfig && JSON.stringify(currentConfig) === JSON.stringify(config);
+                const isConnected = this.mcpManager.getConnections().includes(name);
+
+                if (isConnected && isConfigSame) {
+                    // this.log(`[Orchestrator] MCP server '${name}' already connected and config unchanged. Skipping.`);
+                    continue;
+                }
+
+                if (isConnected && !isConfigSame) {
+                    this.log(`[Orchestrator] Config changed for MCP '${name}', reconnecting...`);
+                    await this.mcpManager.disconnect(name);
+                }
+
+                connectPromises.push((async () => {
+                    // Only log if effectively connecting new
+                    this.log(`[Orchestrator] Connecting MCP '${name}'...`);
+                    await this.mcpManager.connectToServer(name, config);
+                })());
+            }
+            if (connectPromises.length > 0) {
+                await Promise.all(connectPromises);
+            }
         }
 
         // 2. Reload Agents
@@ -230,19 +265,31 @@ export class Orchestrator {
             }
             config.systemPrompt = prompt;
 
+            // Prepare Tools
+            // Clone the list so we can modify it per agent (e.g. inject delegate tool)
+            // Filter based on config.tools if needed, but usually BaseAgent handles it? 
+            // NOTE: BaseAgent constructor filters `lcTools` based on `config.tools` IF `config.tools` is present.
+            // But we need to inject DelegateTool manually if subAgents are present.
+            // DelegateTool is NOT in config.tools usually (it's implicit).
+
+            const agentTools = [...lcTools];
+            if (config.subAgents && config.subAgents.length > 0) {
+                const { DelegateTool } = await import('./tools/delegate.js');
+                const delegateTool = new DelegateTool(
+                    this,
+                    () => this.currentSessionId || process.env.PROJECT_PATH || 'global',
+                    config.subAgents
+                );
+                agentTools.push(delegateTool);
+            }
+
             if (config.mode === 'standard') {
-                this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools));
+                this.agents.set(key, new BaseAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, agentTools));
             } else {
                 // Autonomous or Custom
                 config.mode = 'autonomous';
 
                 // Check if config specifies a custom implementation (plugin:agent)
-                // We'll use a new config field 'implementation' or reuse 'model' if it's not a standard LLM name?
-                // Best to use a dedicated field in AgentConfig. Let's assume config has 'implementation'
-                // But AgentConfig interface doesn't have it yet. Let's check 'modelConfig.implementationModel' or similar?
-                // Or just 'implementation' property on the raw object (it's 'any' in some contexts, but typed in others).
-                // Let's cast config to any to access potential custom fields.
-
                 let graphBuilder = undefined;
                 const impl = (config as any).implementation;
                 if (impl) {
@@ -254,7 +301,7 @@ export class Orchestrator {
                     }
                 }
 
-                this.agents.set(key, new AutonomousAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, lcTools, graphBuilder));
+                this.agents.set(key, new AutonomousAgent(config, this.llmProvider, toolExecutor, this.lcChatModel || undefined, agentTools, graphBuilder));
             }
         }
 
@@ -282,6 +329,8 @@ export class Orchestrator {
             if (projectId) {
                 const projectAgents = await this.storage.listAgents(projectId);
                 for (const agentDef of projectAgents) {
+                    if (agentDef.enabled === false) continue; // Skip disabled agents
+
                     const config: AgentConfig = {
                         ...agentDef,
                         model: (agentDef as any).model || agentDef.modelConfig?.implementationModel || 'default'
@@ -306,6 +355,8 @@ export class Orchestrator {
                 // Let's safe load 'global' agents too.
                 const globalAgents = await this.storage.listAgents('global');
                 for (const agentDef of globalAgents) {
+                    if (agentDef.enabled === false) continue; // Skip disabled agents
+
                     if (!this.agents.has(agentDef.name)) {
                         const config: AgentConfig = {
                             ...agentDef,
@@ -781,9 +832,220 @@ export class Orchestrator {
         try {
             const result = await this.llmProvider.generate(messages);
             return result.content;
+        } catch (error: any) {
+            console.error("Generate text failed", error);
+            throw error;
+        }
+    }
+
+    public async runSubAgent(
+        parentSessionId: string,
+        agentName: string,
+        input: string,
+        options: { retainHistory: boolean, inheritContext?: boolean, additionalContext?: any }
+    ): Promise<string> {
+        this.log(`[Orchestrator] Parent ${parentSessionId} delegating to sub-agent '${agentName}'...`);
+
+        // 1. Resolve agent config
+        const agents = await this.storage.listAgents(process.env.PROJECT_PATH);
+        const agentConfig = agents.find(a => a.name === agentName);
+        if (!agentConfig) {
+            throw new Error(`Sub-agent '${agentName}' not found.`);
+        }
+
+        // 2. Resolve Agent Instance
+        const agentInstance = await this.instantiateAgent(agentConfig);
+
+        // 3. Session Management
+        let subSessionId: string;
+        const projectId = this._currentProjectId || process.env.PROJECT_PATH!;
+
+        if (options.retainHistory) {
+            const sessions = await this.storage.listSessions(projectId);
+            const existing = sessions.find(s => s.parentSessionId === parentSessionId && s.agentId === agentConfig.id);
+
+            if (existing) {
+                subSessionId = existing.id;
+                this.log(`[Orchestrator] Resuming sub-session ${subSessionId}`);
+            } else {
+                subSessionId = randomUUID();
+                this.log(`[Orchestrator] Creating persistent sub-session ${subSessionId}`);
+            }
+        } else {
+            subSessionId = randomUUID();
+            this.log(`[Orchestrator] Creating ephemeral sub-session ${subSessionId}`);
+        }
+
+        // 4. Create/Get Session
+        let sess = await this.storage.getSession(projectId, subSessionId);
+        if (!sess) {
+            // Context Inheritance Logic
+            let initialContextIds: string[] = [];
+            if (options.inheritContext) {
+                const parentSess = await this.storage.getSession(projectId, parentSessionId);
+                if (parentSess && parentSess.contextIds) {
+                    initialContextIds = [...parentSess.contextIds];
+                    this.log(`[Orchestrator] Inherited ${initialContextIds.length} context items from parent.`);
+                }
+            }
+
+            sess = {
+                id: subSessionId,
+                title: `Sub-task: ${input.slice(0, 20)}...`,
+                messages: [],
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+                contextIds: initialContextIds,
+                stage: 'todo',
+                parentSessionId: parentSessionId,
+                agentId: agentConfig.id
+            };
+            await this.storage.saveSession(projectId, sess);
+        }
+
+        // 5. Execute
+        const task = `${options.additionalContext ? `Context: ${JSON.stringify(options.additionalContext)}\n\n` : ''}Task: ${input}`;
+
+        let finalResponse = '';
+        try {
+            // We rely on the agent instance maintaining context via its `messages` array, 
+            // which we might need to sync with `sess.messages` if we want real persistence.
+            // For now, `instantiateAgent` creates a FRESH agent. 
+            // If we want persistence, we must load history into the agent.
+
+            if (sess.messages && sess.messages.length > 0) {
+                agentInstance.setHistory(sess.messages);
+            }
+
+            // Run the agent (stream returns strings)
+            const stream = await agentInstance.runStream(task);
+
+            for await (const chunk of stream) {
+                finalResponse += chunk;
+            }
+
+            // Save updated history back to session storage
+            // Agent messages are updated in-memory during runStream
+            sess.messages = agentInstance.getHistory();
+            sess.updatedAt = Date.now();
+            await this.storage.saveSession(projectId, sess);
+
+            return finalResponse || "Task completed.";
+
         } catch (e: any) {
-            console.error(chalk.red(`[Orchestrator] Text generation failed: ${e.message}`));
+            this.log(`[Orchestrator] Sub-agent failed: ${e.message}`);
             throw e;
         }
+    }
+
+    // --- Dynamic Sub-Agent Attachment ---
+
+    private attachedSubAgents: Set<string> = new Set();
+
+    public isAgentAttached(agentName: string): boolean {
+        return this.attachedSubAgents.has(agentName);
+    }
+
+    public async attachSubAgent(agentName: string): Promise<void> {
+        if (!this.defaultAgent) throw new Error("No active agent to attach sub-agent to.");
+
+        const targetAgent = this.agents.get(agentName);
+        if (!targetAgent) throw new Error(`Agent '${agentName}' not found.`);
+
+        if (this.attachedSubAgents.has(agentName)) {
+            return; // Already attached
+        }
+
+        this.log(`[Orchestrator] Attaching sub-agent '${agentName}' to '${this.defaultAgent.getConfig().name}'...`);
+
+        this.attachedSubAgents.add(agentName);
+        await this.refreshDelegateTool();
+    }
+
+    public async detachSubAgent(agentName: string): Promise<void> {
+        if (this.attachedSubAgents.delete(agentName)) {
+            await this.refreshDelegateTool();
+        }
+    }
+
+    private async refreshDelegateTool() {
+        if (!this.defaultAgent) return;
+
+        const baseTools = await this.lcBridge.getTools();
+        const baseAgentTools = this.defaultAgent.filterTools(baseTools);
+
+        // Convert attached set to array
+        const attachedList = Array.from(this.attachedSubAgents);
+
+        if (attachedList.length > 0) {
+            const { DelegateTool } = await import('./tools/delegate.js');
+            const delegateTool = new DelegateTool(
+                this,
+                () => this.currentSessionId || process.env.PROJECT_PATH || 'global',
+                attachedList
+            );
+
+            const toolsWithoutDelegate = baseAgentTools.filter(t => t.name !== 'delegate_to_agent');
+            this.defaultAgent.updateTools([...toolsWithoutDelegate, delegateTool]);
+            this.log(`[Orchestrator] Updated tools for ${this.defaultAgent.getConfig().name} with sub-agents: ${attachedList.join(', ')}`);
+        } else {
+            // No attached agents, remove delegate tool
+            const toolsWithoutDelegate = baseAgentTools.filter(t => t.name !== 'delegate_to_agent');
+            this.defaultAgent.updateTools(toolsWithoutDelegate);
+            this.log(`[Orchestrator] Removed delegate tool from ${this.defaultAgent.getConfig().name}`);
+        }
+    }
+
+
+    private async instantiateAgent(def: import('./types.js').AgentDefinition): Promise<BaseAgent> {
+        let agent: BaseAgent;
+
+        // Get all tools from bridge and filter
+        const allTools = await this.lcBridge.getTools();
+        let lcTools = allTools;
+        if (def.tools && def.tools.length > 0) {
+            lcTools = allTools.filter(t => def.tools!.includes(t.name));
+        }
+
+        if (def.subAgents && def.subAgents.length > 0) {
+            const { DelegateTool } = await import('./tools/delegate.js');
+            const sessionId = this.currentSessionId || 'unknown-session';
+            const delegateTool = new DelegateTool(
+                this,
+                sessionId,
+                def.subAgents
+            );
+            lcTools.push(delegateTool);
+        }
+
+        const config: AgentConfig = {
+            id: def.id,
+            name: def.name,
+            description: def.description,
+            model: def.modelConfig?.implementationModel || 'gpt-4o',
+            systemPrompt: def.systemPrompt,
+            tools: def.tools,
+            subAgents: def.subAgents
+        };
+
+        if (def.modelConfig?.thinkingModel) {
+            agent = new AutonomousAgent(
+                config,
+                this.llmProvider,
+                (name, args) => this.mcpManager.callTool(name, args),
+                this.lcChatModel!,
+                lcTools
+            );
+        } else {
+            agent = new AutonomousAgent(
+                config,
+                this.llmProvider,
+                (name, args) => this.mcpManager.callTool(name, args),
+                this.lcChatModel!,
+                lcTools
+            );
+        }
+
+        return agent;
     }
 }

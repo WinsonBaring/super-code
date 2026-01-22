@@ -20,7 +20,8 @@
   },
   "files": [
     "dist",
-    ".super-code"
+    ".super-code",
+    "schemas"
   ],
   "keywords": [],
   "author": "",

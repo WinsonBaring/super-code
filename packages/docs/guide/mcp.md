@@ -39,7 +39,19 @@ mcpServers:
 ```
 
 ### Environment Variables
-You can use `${VARIABLE_NAME}` syntax in your configuration args and environment variables. These will be substituted with values from your system environment or `.env` files.
+You can use `${VARIABLE_NAME}` syntax in your configuration args and environment variables. These will be substituted with your system environment or `.env` files.
+
+## Persistent Daemon
+
+Super Code uses a lightweight background **Daemon** to manage your MCP servers.
+
+### Architecture
+- **Persistence**: Servers run in a detached process, so they survive when you restart the CLI.
+- **Port Sharing**: All your tools (Terminal, Web Search, GitHub, etc.) are available via a single local port.
+- **Smart Connection**: The CLI connects to the running daemon instantly, reusing existing server processes. It only reconnects if you change the configuration.
+
+### Managing the Daemon
+The daemon starts automatically when you run the CLI. You can inspect its status via the logs in `~/.super-code/daemon.log`.
 
 ## Interactive Dashboard
 

@@ -72,7 +72,7 @@ program
         }
 
         const orchestrator = new Orchestrator();
-        await orchestrator.init();
+        await orchestrator.init({ skipInitialConfig: true });
 
         if (!orchestrator.currentProjectId) {
             const projects = await orchestrator.listProjects();

@@ -47,9 +47,10 @@ export interface AgentConfig {
     model: string;
     mode?: 'standard' | 'autonomous';
     systemPrompt: string;
-    tools: string[]; // List of tool names allowed
+    tools?: string[]; // List of tool names allowed (optional, defaults to all)
     contextWindow?: number;
     subAgents?: string[]; // Allowed sub-agents to call
+    enabled?: boolean; // Whether agent is enabled
     implementation?: string; // ID of custom agent builder (plugin:agent)
 }
 
@@ -96,11 +97,13 @@ export interface SessionMetadata {
 export interface AgentDefinition {
     id: string;
     name: string;
-    description: string;
+    description?: string;
     scope: 'global' | 'project';
     projectId?: string; // If scope is project
     systemPrompt: string;
-    tools: string[]; // List of tool names
+    tools?: string[]; // List of tool names (optional, defaults to all)
+    subAgents?: string[]; // Names of allowed sub-agents
+    enabled?: boolean; // Whether the agent is active (default: true)
     modelConfig?: {
         thinkingModel?: string;
         implementationModel?: string;
@@ -108,6 +111,24 @@ export interface AgentDefinition {
     createdAt: number;
     updatedAt: number;
 }
+
+export const AgentDefinitionSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().optional(),
+    scope: z.enum(['global', 'project']),
+    projectId: z.string().optional(),
+    systemPrompt: z.string(),
+    tools: z.array(z.string()).optional(),
+    subAgents: z.array(z.string()).optional(),
+    enabled: z.boolean().optional(),
+    modelConfig: z.object({
+        thinkingModel: z.string().optional(),
+        implementationModel: z.string().optional()
+    }).optional(),
+    createdAt: z.number(),
+    updatedAt: z.number()
+});
 
 export interface Session extends SessionMetadata {
     messages: Message[];
