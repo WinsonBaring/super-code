@@ -63,11 +63,22 @@ export class BaseAgent {
         this.config.systemPrompt = newPrompt;
     }
 
-    public filterTools(allTools: ToolDefinition[]): ToolDefinition[] {
+    public filterTools<T extends { name: string }>(allTools: T[]): T[] {
         if (!this.config.tools || this.config.tools.length === 0) {
             return allTools;
         }
+        // Graceful fallback: Only return tools that actually exist in allTools
         return allTools.filter(t => this.config.tools!.includes(t.name));
+    }
+
+    public updateTools(tools: StructuredTool[]) {
+        this.lcTools = tools;
+        // Re-bind tools to model if model exists
+        if (this.lcChatModel) {
+            // Note: bindTools returns a new Runnable, it doesn't mutate the model.
+            // But we don't store the bound model, we bind it during runLangChainLoopStream.
+            // So updating this.lcTools is sufficient for BaseAgent.
+        }
     }
 
     protected getLastMessageId(): string | null {

@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { z } from 'zod';
+import chalk from 'chalk';
 import { Session, Stage, ContextItem, SessionMetadata, Project } from './types.js';
 
 export class StorageService {
@@ -240,20 +242,35 @@ export class StorageService {
         try {
             const data = await fs.readFile(globalFile, 'utf-8');
             const loaded = JSON.parse(data);
-            if (Array.isArray(loaded)) agents.push(...loaded);
+            if (Array.isArray(loaded)) {
+                // Validate with Zod
+                const { AgentDefinitionSchema } = await import('./types.js');
+                const result = z.array(AgentDefinitionSchema).safeParse(loaded);
+                if (result.success) {
+                    agents.push(...result.data);
+                } else {
+                    console.error(chalk.red(`[Storage] Invalid global agents config in ${globalFile}:`), result.error.format());
+                }
+            }
         } catch (error: any) {
             if (error.code !== 'ENOENT') console.error("Failed to load global agents", error);
         }
 
         // 2. Load Project Agents if PROJECT_PATH set
-        // Note: We ignore the passed 'projectId' arg for location lookup now, favoring process.env.PROJECT_PATH 
-        // effectively treating the "current project" as the only project scope we care about in this context.
         if (process.env.PROJECT_PATH) {
             const projectFile = path.join(process.env.PROJECT_PATH, '.super-code', 'agents.json');
             try {
                 const data = await fs.readFile(projectFile, 'utf-8');
                 const loaded = JSON.parse(data);
-                if (Array.isArray(loaded)) agents.push(...loaded);
+                if (Array.isArray(loaded)) {
+                    const { AgentDefinitionSchema } = await import('./types.js');
+                    const result = z.array(AgentDefinitionSchema).safeParse(loaded);
+                    if (result.success) {
+                        agents.push(...result.data);
+                    } else {
+                        console.error(chalk.red(`[Storage] Invalid project agents config in ${projectFile}:`), result.error.format());
+                    }
+                }
             } catch (error: any) {
                 if (error.code !== 'ENOENT') console.error(`Failed to load project agents from ${projectFile}`, error);
             }

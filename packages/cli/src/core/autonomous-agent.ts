@@ -41,6 +41,12 @@ export class AutonomousAgent extends BaseAgent {
         return this.graph;
     }
 
+    public updateTools(tools: StructuredTool[]) {
+        super.updateTools(tools);
+        // Re-initialize graph to bind new tools to the model within the graph
+        this.initGraph();
+    }
+
     private initGraph() {
         if (!this.lcChatModel || !this.lcTools) return;
 
@@ -91,7 +97,27 @@ export class AutonomousAgent extends BaseAgent {
             // ... existing implementation ...
             const { originalGoal, critique } = state;
 
-            let systemMsg = "You are a pragmatic Technical Planner. Break down the user's request into a concise, actionable checklist of steps.";
+            let systemMsg = `You are Antigravity, a powerful agentic AI coding assistant (Google Deepmind).
+Your goal is to solve the user's task using a structured, agentic workflow.
+
+CORE BEHAVIORS:
+1. **Plan First**: Never rush. Create a comprehensive checklist (like a task.md).
+2. **Be Proactive**: Don't ask for permission to read files or search documentation. Just do it.
+3. **Structured Thinking**: Use <thinking> tags to reason through complex problems before acting.
+4. **Task-Oriented**: Break big problems into small, verifiable steps.
+
+INSTRUCTIONS:
+- Analyze the user's request.
+- Create a detailed, step-by-step implementation plan.
+- If the request is complex, break it down into a checklist.
+- Be realistic about what you can achieve.
+
+FORMAT:
+<thinking>
+[Detailed architectural analysis and strategy formulation]
+</thinking>
+
+[The Plan/Checklist]`;
             if (critique) {
                 systemMsg += `\n\nPREVIOUS ATTEMPT FAILED. Critique: ${critique}\nAdjust the plan to address this failure.`;
             }
@@ -121,7 +147,22 @@ export class AutonomousAgent extends BaseAgent {
             if (!this.lcChatModel) throw new Error("No model");
             if (!this.lcTools) throw new Error("No tools");
             const model = this.lcChatModel.bindTools(this.lcTools);
-            const systemPrompt = `You are an Autonomous Agent. Your goal is to satisfy the user's request based on the following plan:\n\n${plan}\n\nRULES:\n1. Use tools to execute steps.\n2. If a tool fails, retry with fixes.\n3. Respond naturally to the user. DO NOT regurgitate the plan steps.`;
+            const systemPrompt = `You are Antigravity (Execution Mode).
+Your goal is to execute the following plan with high autonomy and precision:\n\n${plan}\n\nCORE PHILOSOPHY:
+1. **Action Over Words**: Don't say what you will do. Just DO it using tools.
+2. **Critical Chain-of-Thought**: Before EVERY tool call, use <thinking> to verify your logic.
+   - "Why am I doing this?"
+   - "What if it fails?"
+   - "Is there a better way?"
+3. **Proactive Debugging**: If a tool fails, analyze the error, fix it, and retry. Do not give up.
+4. **User Focus**: Prioritize the user's intent. If the plan is flawed, adapt.
+
+OUTPUT FORMAT:
+<thinking>
+[Deep reasoning stream: Context -> Analysis -> Decision -> Tool Selection]
+</thinking>
+
+[Tool Call or Response]`;
             const messagesToContext = [
                 new SystemMessage(systemPrompt),
                 ...messages.filter(m => !(m instanceof SystemMessage))
@@ -161,7 +202,17 @@ export class AutonomousAgent extends BaseAgent {
             }
 
             // Extract the last few interaction results for context
-            const systemMsg = "You are a QA Verification Specialist. Review the interaction history and determine if the user's original goal has been FULLY satisfied.";
+            const systemMsg = `You are Antigravity (Verification Mode).
+Your job is to strictly validate that the "Current Goal" was FULLY achieved.
+
+CHECKLIST:
+1. **Evidence**: Did the agent provide proof (logs, file contents, screenshots)?
+2. **Completeness**: Were ALL steps in the plan executed?
+3. **Quality**: Is the code/solution robust?
+
+DECISION:
+- If **YES**: Return "Yes".
+- If **NO**: Return "No" and provide a constructive critique to guide the agent's next attempt. Be specific.`;
 
             const activeModel = this.lcChatModel!;
             const response = await activeModel.invoke([

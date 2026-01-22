@@ -1,0 +1,11 @@
+{
+    "json.schemas": [
+        {
+            "fileMatch": [
+                "**/.super-code/agents.json",
+                "**/agents.json"
+            ],
+            "url": "file:///Users/winsonbaring/Documents/GitHub/super-code/packages/cli/schemas/agents.schema.json"
+        }
+    ]
+}

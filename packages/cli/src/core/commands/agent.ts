@@ -87,6 +87,8 @@ export class AgentCommand implements Command {
                     // Format: ● Name (Model) Active
                     let label = `${statusIcon} ${chalk.bold(a.name.padEnd(15))} ${chalk.dim(a.modelConfig?.implementationModel || 'default')}`;
                     if (isActive) label += ` ${statusText}`;
+                    if (orchestrator.isAgentAttached(a.name)) label += ` ${chalk.blue('[Attached]')}`;
+                    if (orchestrator.isAgentAttached(a.name)) label += ` ${chalk.blue('[Attached]')}`;
 
                     choices.push({
                         name: label,
@@ -151,7 +153,10 @@ export class AgentCommand implements Command {
 
             console.log(chalk.bold.blue(`\n🤖 Agent Details: ${agent.name}\n`));
 
-            console.log(`   ${chalk.gray('Status:')}      ${isActive ? chalk.green('● Active') : chalk.gray('○ Inactive')}`);
+            const isAttached = orchestrator.isAgentAttached(agent.name);
+            const statusStr = isActive ? chalk.green('● Active (Main Identity)') : (isAttached ? chalk.blue('🔗 Attached Sub-Agent') : chalk.gray('○ Available'));
+
+            console.log(`   ${chalk.gray('Status:')}      ${statusStr}`);
             console.log(`   ${chalk.gray('ID:')}          ${agent.id}`);
             console.log(`   ${chalk.gray('Model:')}       ${chalk.cyan(agent.modelConfig?.implementationModel || 'default')}`);
             console.log(`   ${chalk.gray('Description:')} ${chalk.italic(agent.description || '')}`);
@@ -173,7 +178,13 @@ export class AgentCommand implements Command {
                         const options: any[] = [];
 
                         if (!isActive) {
-                            options.push({ name: '⚡ Switch To This Agent', value: 'switch', description: 'Make this agent active' });
+                            if (isAttached) {
+                                options.push({ name: '🔌 Detach Sub-Agent', value: 'detach', description: 'Remove from Orchestrator' });
+                            } else {
+                                options.push({ name: '🔗 Attach Sub-Agent', value: 'attach', description: 'Add tool to Orchestrator' });
+                            }
+                            // Retain Switch for now but deprioritize? Or remove per plan. Plan says remove.
+                            // options.push({ name: '⚡ Switch To This Agent', value: 'switch', description: 'Make this agent active' });
                         }
 
                         options.push({ name: '📝 Edit Agent', value: 'edit', description: 'Modify tools or model' });
@@ -189,7 +200,25 @@ export class AgentCommand implements Command {
 
                 if (!action || action === 'back') return;
 
-                if (action === 'switch') {
+                if (action === 'attach') {
+                    try {
+                        await orchestrator.attachSubAgent(agent.name);
+                        console.log(chalk.green(`\n✔ Attached ${agent.name}`));
+                        await new Promise(r => setTimeout(r, 1000));
+                    } catch (e: any) {
+                        console.log(chalk.red(`\n✖ Failed to attach: ${e.message}`));
+                        await new Promise(r => setTimeout(r, 1500));
+                    }
+                } else if (action === 'detach') {
+                    try {
+                        await orchestrator.detachSubAgent(agent.name);
+                        console.log(chalk.green(`\n✔ Detached ${agent.name}`));
+                        await new Promise(r => setTimeout(r, 1000));
+                    } catch (e: any) {
+                        console.log(chalk.red(`\n✖ Failed to detach: ${e.message}`));
+                        await new Promise(r => setTimeout(r, 1500));
+                    }
+                } else if (action === 'switch') {
                     try {
                         orchestrator.setActiveAgent(agent.name); // Using name as key for now
                         console.log(chalk.green(`\n✔ Switched to ${agent.name}`));

@@ -1,0 +1,90 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Agent Configuration",
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": [
+            "id",
+            "name",
+            "scope",
+            "systemPrompt",
+            "tools",
+            "createdAt",
+            "updatedAt"
+        ],
+        "properties": {
+            "id": {
+                "type": "string",
+                "description": "Unique identifier for the agent (UUID)"
+            },
+            "name": {
+                "type": "string",
+                "description": "Unique name for the agent (kebab-case recommended)"
+            },
+            "description": {
+                "type": "string",
+                "description": "Brief description of the agent's purpose"
+            },
+            "scope": {
+                "type": "string",
+                "enum": [
+                    "global",
+                    "project"
+                ],
+                "description": "Whether the agent is available globally or only within a specific project"
+            },
+            "projectId": {
+                "type": "string",
+                "description": "Project ID (required if scope is project)"
+            },
+            "systemPrompt": {
+                "type": "string",
+                "description": "The system prompt defining the agent's persona and rules"
+            },
+            "tools": {
+                "type": "array",
+                "items": {
+                    "type": "string"
+                },
+                "description": "List of tool names this agent can use"
+            },
+            "subAgents": {
+                "type": "array",
+                "items": {
+                    "type": "string"
+                },
+                "description": "List of other agents this agent can delegate tasks to"
+            },
+            "modelConfig": {
+                "type": "object",
+                "properties": {
+                    "implementationModel": {
+                        "type": "string",
+                        "enum": [
+                            "gpt-4o",
+                            "gpt-4-turbo",
+                            "gemini-1.5-pro",
+                            "claude-3-5-sonnet"
+                        ],
+                        "description": "Model used for execution"
+                    },
+                    "thinkingModel": {
+                        "type": "string",
+                        "description": "Model used for planning/thinking"
+                    }
+                },
+                "additionalProperties": false
+            },
+            "createdAt": {
+                "type": "number",
+                "description": "Timestamp of creation"
+            },
+            "updatedAt": {
+                "type": "number",
+                "description": "Timestamp of last update"
+            }
+        },
+        "additionalProperties": false
+    }
+}
