@@ -15,7 +15,7 @@ export function Sidebar({ activeTab, onTabChange, onSwitchProject, onOpenApiKeys
     return (
         <div className={`sidebar ${isExpanded ? 'expanded' : 'collapsed'}`}>
             <div className="sidebar-header">
-                {isExpanded && <span className="logo-text">Super Code</span>}
+                {isExpanded && <span className="logo-text">CLI Manager</span>}
                 <button
                     className="toggle-btn"
                     onClick={() => setIsExpanded(!isExpanded)}

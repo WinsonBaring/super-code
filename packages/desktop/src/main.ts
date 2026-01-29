@@ -19,6 +19,7 @@ function createWindow() {
     const win = new BrowserWindow({
         width: 1200,
         height: 800,
+        title: 'Super Code CLI Manager',
         webPreferences: {
             preload: path.join(__dirname, 'preload.cjs'),
             nodeIntegration: false,
@@ -162,7 +163,7 @@ ipcMain.handle('update-session-stage', async (event, sessionId, stageId) => {
 ipcMain.handle('load-session', async (event, sessionId) => {
     const agent = await getOrchestrator();
     if (!agent.currentProjectId) throw new Error("No project selected");
-    return agent.loadSession(agent.currentProjectId, sessionId);
+    return agent.loadSession(sessionId);
 });
 
 ipcMain.handle('delete-session', async (event, sessionId) => {

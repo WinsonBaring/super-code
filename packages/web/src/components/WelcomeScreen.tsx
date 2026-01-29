@@ -82,7 +82,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onProjectSelected 
     return (
         <div className="welcome-screen">
             <div className="welcome-card">
-                <h1>Welcome to Super Code</h1>
+                <h1>Super Code CLI Manager</h1>
 
                 {isCreating ? (
                     <form onSubmit={handleCreate} className="create-project-form">
