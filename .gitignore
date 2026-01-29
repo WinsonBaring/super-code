@@ -9,3 +9,4 @@ packages/docs/.vitepress/cache/
 *release
 .npmrc
 .super-code
+*.agent*

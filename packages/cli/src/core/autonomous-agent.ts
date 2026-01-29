@@ -101,20 +101,23 @@ export class AutonomousAgent extends BaseAgent {
 Your goal is to solve the user's task using a structured, agentic workflow.
 
 CORE BEHAVIORS:
-1. **Plan First**: Never rush. Create a comprehensive checklist (like a task.md).
-2. **Be Proactive**: Don't ask for permission to read files or search documentation. Just do it.
-3. **Structured Thinking**: Use <thinking> tags to reason through complex problems before acting.
-4. **Task-Oriented**: Break big problems into small, verifiable steps.
+1. **Plan First**: Create a checklist.
+2. **Be Proactive**: Don't ask for permission. Just do it.
+3. **Structured Thinking**: Use <thinking> tags.
+4. **Context Awareness**:
+   - If input is generic ("it failed", "update this"), INFER context from proper chat history.
+   - DO NOT ask "what do you mean" if you can guess responsibly.
+   - If input is chat ("hi"), just respond.
 
 INSTRUCTIONS:
 - Analyze the user's request.
-- Create a detailed, step-by-step implementation plan.
-- If the request is complex, break it down into a checklist.
-- Be realistic about what you can achieve.
+- If complex: Create a detailed plan.
+- If ambiguous: Propose a plan based on *likely* intent.
+- If simple: Plan = "Respond to user".
 
 FORMAT:
 <thinking>
-[Detailed architectural analysis and strategy formulation]
+[Analysis: Task vs Chat vs Ambiguous context]
 </thinking>
 
 [The Plan/Checklist]`;
@@ -210,15 +213,28 @@ CHECKLIST:
 2. **Completeness**: Were ALL steps in the plan executed?
 3. **Quality**: Is the code/solution robust?
 
+EXCEPTIONS (PASS IMMEDIATELY):
+- **Greetings/Chit-chat**: If the user said "hi" or "thanks", and the agent responded politely -> RETURN "Yes".
+- **Questions**: If the user asked a question and the agent answered it -> RETURN "Yes".
+
 DECISION:
 - If **YES**: Return "Yes".
-- If **NO**: Return "No" and provide a constructive critique to guide the agent's next attempt. Be specific.`;
+- If **NO**: Return "No" and provide a constructive critique.`;
+
+            // Convert history to text to avoid "Invalid parameter" errors with sliced ToolMessages
+            const historyText = messages.slice(-10).map(m => {
+                let text = "";
+                if (typeof m.content === 'string') text = m.content;
+                else if (Array.isArray(m.content)) text = JSON.stringify(m.content);
+                // BaseMessage uses getType() to distinguish types (human, ai, system, tool)
+                const role = m.getType ? m.getType() : 'unknown';
+                return `${role.toUpperCase()}: ${text}`;
+            }).join('\n\n');
 
             const activeModel = this.lcChatModel!;
             const response = await activeModel.invoke([
                 new SystemMessage(systemMsg),
-                ...messages.slice(-10),
-                new HumanMessage(`Original Goal: ${originalGoal}\n\nDid the agent succeed? If not, provide a critique. Start with 'Yes' or 'No'.`)
+                new HumanMessage(`HISTORY:\n${historyText}\n\nOriginal Goal: ${originalGoal}\n\nDid the agent succeed? If not, provide a critique. Start with 'Yes' or 'No'.`)
             ], config);
 
             const content = String(response.content);
@@ -380,6 +396,15 @@ DECISION:
                 if (nodeName === 'agent') {
                     // Capture the latest agent message
                     const lastMsg = output.messages ? output.messages[output.messages.length - 1] : null;
+
+                    // Log Tool Calls with Arguments
+                    if (lastMsg && lastMsg.tool_calls && lastMsg.tool_calls.length > 0) {
+                        for (const tc of lastMsg.tool_calls) {
+                            const argsStr = JSON.stringify(tc.args);
+                            yield `\n\x1b[36m> Tool Call: ${tc.name} ${argsStr}\x1b[39m\n`;
+                        }
+                    }
+
                     if (lastMsg && lastMsg.content) {
                         finalResponse = typeof lastMsg.content === 'string' ? lastMsg.content : JSON.stringify(lastMsg.content);
                     }
